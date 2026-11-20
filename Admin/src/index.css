@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand-50: #f5f3ff;
+  --color-brand-100: #ede9fe;
+  --color-brand-200: #ddd6fe;
+  --color-brand-300: #c084fc;
+  --color-brand-400: #a855f7;
+  --color-brand-500: #8b5cf6;
+  --color-brand-600: #7c3aed;
+  --color-brand-700: #6d28d9;
+  --color-brand-800: #5b21b6;
+  --color-brand-900: #4c1d95;
+  --color-brand-950: #0f0b1e;
+
+  /* Custom slate colors used throughout the application */
+  --color-slate-150: #eef2f6;
+  --color-slate-250: #d8e2ed;
+  --color-slate-350: #cbd5e1;
+  --color-slate-450: #7e8f9f;
+  --color-slate-650: #3d4b5c;
+  --color-slate-750: #293548;
+  --color-slate-850: #161f30;
+}
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 transition-colors duration-200 font-sans antialiased;
+  }
+  
+  .dark body {
+    @apply bg-slate-950 text-slate-50;
+  }
+}
+
+/* Glassmorphism custom classes */
+.glass-panel {
+  @apply bg-white/70 backdrop-blur-md border border-slate-200/50 shadow-sm;
+}
+
+.dark .glass-panel {
+  @apply bg-slate-900/70 backdrop-blur-md border border-slate-800/50 shadow-md;
+}
+
+.glass-card {
+  @apply bg-white/50 backdrop-blur-sm border border-slate-100/50 shadow-sm transition-all duration-200 hover:shadow-md;
+}
+
+.dark .glass-card {
+  @apply bg-slate-900/50 backdrop-blur-sm border border-slate-800/30 shadow-md transition-all duration-200 hover:shadow-lg hover:border-slate-800/80;
+}

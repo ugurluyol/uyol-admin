@@ -1,0 +1,9 @@
+<svg viewBox="0 0 190 190" xmlns="http://www.w3.org/2000/svg">
+  <!-- Round Circle Background -->
+  <circle cx="95" cy="95" r="95" fill="#1D1D1B"/>
+  
+  <!-- U letter centered and scaled up to fill the circle beautifully -->
+  <g transform="translate(95, 95) scale(1.25) translate(-95, -95)">
+    <path d="M200.994 625.15C173.631 625.15 157.405 609.474 157.405 581.148V527.247H179.681V580.323C179.681 598.612 187.656 606.174 201.132 606.174C214.745 606.174 222.582 598.612 222.582 580.323V527.247H244.583V581.148C244.583 609.474 228.358 625.15 200.994 625.15Z" fill="#DDF32C" transform="translate(-105.5, -481)"/>
+  </g>
+</svg>

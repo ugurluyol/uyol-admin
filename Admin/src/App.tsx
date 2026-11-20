@@ -1,0 +1,102 @@
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { ToastProvider } from './components/ui/Toast';
+import { ProtectedRoute } from './routes/ProtectedRoute';
+import { Layout } from './components/layout/Layout';
+import Login from './pages/Login/Login';
+import Dashboard from './pages/Dashboard/Dashboard';
+import Users from './pages/Users/Users';
+import DeletedUsers from './pages/Users/DeletedUsers';
+import Drivers from './pages/Drivers/Drivers';
+import Promocodes from './pages/Promocodes/Promocodes';
+import Cars from './pages/Cars/Cars';
+import Rules from './pages/Rules/Rules';
+import ComfortAdvantages from './pages/ComfortAdvantages/ComfortAdvantages';
+import Settings from './pages/Settings/Settings';
+import Reports from './pages/Reports/Reports';
+import Analytics from './pages/Analytics/Analytics';
+import Notifications from './pages/Notifications/Notifications';
+import PotentialCustomers from './pages/PotentialCustomers/PotentialCustomers';
+import { AdminTasks } from './pages/EmployeeTasks/AdminTasks';
+import { MyTasks } from './pages/EmployeeTasks/MyTasks';
+import { MyLeads } from './pages/PotentialCustomers/MyLeads';
+import { Reviews } from './pages/Reviews/Reviews';
+import { Complaints } from './pages/Complaints/Complaints';
+import ChatTemplates from './pages/ChatTemplates/ChatTemplates';
+import Bookings from './pages/OCM/Bookings';
+import Packages from './pages/OCM/Packages';
+import PackagePricing from './pages/OCM/PackagePricing';
+import Customers from './pages/OCM/Customers';
+import Mail from './pages/Mail/Mail';
+import MailAccounts from './pages/Mail/MailAccounts';
+
+
+// Initialize TanStack Query Client
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+  },
+});
+
+export const App: React.FC = () => {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <Routes>
+                {/* Public Authentication Route */}
+                <Route path="/login" element={<Login />} />
+
+                {/* Secured Dashboard Pages wrapped in Layout */}
+                <Route element={<ProtectedRoute />}>
+                  <Route element={<Layout />}>
+                    <Route path="/dashboard" element={<Dashboard />} />
+                    <Route path="/ocm/bookings" element={<Bookings />} />
+                    <Route path="/ocm/packages" element={<Packages />} />
+                    <Route path="/ocm/package-pricing" element={<PackagePricing />} />
+                    <Route path="/ocm/customers" element={<Customers />} />
+                    <Route path="/users" element={<Users />} />
+                    <Route path="/deleted-users" element={<DeletedUsers />} />
+                    <Route path="/users/deleted" element={<DeletedUsers />} />
+                    <Route path="/drivers" element={<Drivers />} />
+                    <Route path="/promocodes" element={<Promocodes />} />
+                    <Route path="/cars" element={<Cars />} />
+                    <Route path="/rules" element={<Rules />} />
+                    <Route path="/advantages" element={<ComfortAdvantages />} />
+                    <Route path="/reports" element={<Reports />} />
+                    <Route path="/potential-customers" element={<PotentialCustomers />} />
+                    <Route path="/reviews" element={<Reviews />} />
+                    <Route path="/complaints" element={<Complaints />} />
+                    <Route path="/admin/tasks" element={<AdminTasks />} />
+                    <Route path="/employee/tasks" element={<MyTasks />} />
+                    <Route path="/employee/leads" element={<MyLeads />} />
+                    <Route path="/analytics" element={<Analytics />} />
+                    <Route path="/notifications" element={<Notifications />} />
+                    <Route path="/chat-templates" element={<ChatTemplates />} />
+                    <Route path="/mail" element={<Mail />} />
+                    <Route path="/mail/accounts" element={<MailAccounts />} />
+                    <Route path="/settings" element={<Settings />} />
+                  </Route>
+                </Route>
+
+                {/* Global Fallback Redirects */}
+                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+};
+
+export default App;
