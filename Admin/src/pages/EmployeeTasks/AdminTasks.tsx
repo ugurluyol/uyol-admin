@@ -35,6 +35,7 @@ import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
+import { useAuth } from '../../context/AuthContext';
 import { useDebounce } from '../../hooks/useDebounce';
 
 const taskSchema = z.object({
@@ -50,6 +51,7 @@ type TaskFormValues = z.infer<typeof taskSchema>;
 export const AdminTasks: React.FC = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { isSuperAdmin } = useAuth();
 
   // Filter & Pagination States
   const [page, setPage] = useState(0);
@@ -109,10 +111,15 @@ export const AdminTasks: React.FC = () => {
     placeholderData: (prev) => prev,
   });
 
-  // Fetch system employees
+  // Fetch assignable users (SUPER_ADMIN sees all users/admins; ADMIN sees EMPLOYEE only)
   const { data: employeesData } = useQuery({
-    queryKey: ['system-employees-list'],
-    queryFn: () => usersApi.getUsers({ page: 0, size: 100, role: 'EMPLOYEE' }),
+    queryKey: ['system-employees-list', isSuperAdmin],
+    queryFn: () =>
+      usersApi.getUsers({
+        page: 0,
+        size: 100,
+        ...(isSuperAdmin ? {} : { role: 'EMPLOYEE' }),
+      }),
   });
 
   const employeesList = employeesData?.content || [];
@@ -425,7 +432,7 @@ export const AdminTasks: React.FC = () => {
               <option value="">Bütün İşçilər</option>
               {employeesList.map((emp) => (
                 <option key={emp.uid} value={emp.uid}>
-                  {emp.fullName || emp.email}
+                  {emp.fullName?.trim() || emp.email}
                 </option>
               ))}
             </select>
@@ -602,7 +609,7 @@ export const AdminTasks: React.FC = () => {
                     <option value="">İşçi Seçin...</option>
                     {employeesList.map((emp) => (
                       <option key={emp.uid} value={emp.uid}>
-                        {emp.fullName || emp.email}
+                        {emp.fullName?.trim() || emp.email}
                       </option>
                     ))}
                   </select>
