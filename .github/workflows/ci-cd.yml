@@ -144,10 +144,12 @@ jobs:
       - name: Compile check
         run: python -m py_compile app/*.py
 
-      - name: Import smoke test
+      - name: Import smoke test & unit tests
         env:
           SECRET_KEY_PATH: /tmp/uyol-ci/secret.key
-        run: python -c "import app.main; print('mail-api import OK')"
+        run: |
+          python -c "import app.main; print('mail-api import OK')"
+          python -m unittest discover -s tests -v
 
   # ---------------------------------------------------------------------------
   # 4. CD — Deploy Admin Panel to VPS (https://admin.uyol.app)

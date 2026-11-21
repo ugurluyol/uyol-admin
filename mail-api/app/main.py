@@ -47,6 +47,8 @@ from .dms import (
     verify_dms_credentials,
 )
 from .imap_client import MailClient
+from .landing_analytics import create_landing_analytics_router, ensure_landing_analytics_table
+from .stats_router import create_stats_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("uyol-mail-api")
@@ -61,6 +63,11 @@ async def lifespan(_app: FastAPI):
         logger.info("Bootstrapped initial @%s admin accounts in uyol_db", MAIL_DOMAIN)
     except Exception as exc:
         logger.exception("Bootstrap warning: %s", exc)
+    try:
+        ensure_landing_analytics_table()
+        logger.info("Ensured landing_analytics_events table and indexes")
+    except Exception as exc:
+        logger.exception("Landing analytics schema warning: %s", exc)
     yield
 
 
@@ -951,3 +958,9 @@ async def remove_mail_account(email: str, admin=Depends(require_super_admin)):
         raise HTTPException(status_code=500, detail=f"Hesab silinərkən xəta: {exc}")
 
     return {"status": "deleted", "message": f"{target} silindi"}
+
+
+# Register Statistics & Landing Analytics routers (JWT-protected for admin endpoints)
+app.include_router(create_stats_router(get_current_admin))
+app.include_router(create_landing_analytics_router(get_current_admin))
+

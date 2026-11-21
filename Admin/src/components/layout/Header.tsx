@@ -15,6 +15,8 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const getPageTitle = () => {
     const path = location.pathname;
     if (path === '/dashboard') return 'Dashboard';
+    if (path === '/admin/regions') return 'Regionlar';
+    if (path === '/admin/landing-analytics') return 'Landing Analitikası';
     if (path === '/mail') return 'Mail (Poçt)';
     if (path === '/mail/accounts') return 'Mail Hesabları';
     if (path.startsWith('/users')) return 'Users Management';

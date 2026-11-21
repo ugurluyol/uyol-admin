@@ -15,6 +15,10 @@ export default defineConfig({
         target: 'https://admin.uyol.app',
         changeOrigin: true,
       },
+      '/analytics-api': {
+        target: 'https://admin.uyol.app',
+        changeOrigin: true,
+      },
     },
   },
 })

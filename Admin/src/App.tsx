@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './context/AuthContext';
@@ -6,8 +6,8 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './components/ui/Toast';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { Layout } from './components/layout/Layout';
+import Skeleton from './components/ui/Skeleton';
 import Login from './pages/Login/Login';
-import Dashboard from './pages/Dashboard/Dashboard';
 import Users from './pages/Users/Users';
 import DeletedUsers from './pages/Users/DeletedUsers';
 import Drivers from './pages/Drivers/Drivers';
@@ -32,6 +32,22 @@ import PackagePricing from './pages/OCM/PackagePricing';
 import Customers from './pages/OCM/Customers';
 import Mail from './pages/Mail/Mail';
 import MailAccounts from './pages/Mail/MailAccounts';
+
+const Dashboard = lazy(() => import('./pages/Dashboard/Dashboard'));
+const Regions = lazy(() => import('./pages/Regions/Regions'));
+const LandingAnalytics = lazy(() => import('./pages/LandingAnalytics/LandingAnalytics'));
+
+const PageFallback = () => (
+  <div className="space-y-4">
+    <Skeleton className="h-10 w-64" />
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <Skeleton className="h-28 w-full" />
+      <Skeleton className="h-28 w-full" />
+      <Skeleton className="h-28 w-full" />
+    </div>
+    <Skeleton className="h-72 w-full" />
+  </div>
+);
 
 
 // Initialize TanStack Query Client
@@ -58,7 +74,30 @@ export const App: React.FC = () => {
                 {/* Secured Dashboard Pages wrapped in Layout */}
                 <Route element={<ProtectedRoute />}>
                   <Route element={<Layout />}>
-                    <Route path="/dashboard" element={<Dashboard />} />
+                    <Route
+                      path="/dashboard"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <Dashboard />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/admin/regions"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <Regions />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/admin/landing-analytics"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <LandingAnalytics />
+                        </Suspense>
+                      }
+                    />
                     <Route path="/ocm/bookings" element={<Bookings />} />
                     <Route path="/ocm/packages" element={<Packages />} />
                     <Route path="/ocm/package-pricing" element={<PackagePricing />} />

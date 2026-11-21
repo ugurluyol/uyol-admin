@@ -31,6 +31,8 @@ import {
   UserX,
   Mail,
   MailPlus,
+  Map,
+  Globe,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -84,6 +86,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   } else {
     navItems.push(
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/admin/regions', label: 'Regionlar', icon: Map },
+      { to: '/admin/landing-analytics', label: 'Landing Analitikası', icon: Globe },
       { to: '/mail', label: 'Mail (Poçt)', icon: Mail, badge: inboxUnread > 0 ? inboxUnread : undefined, end: true },
       ...(isSuperAdmin
         ? [{ to: '/mail/accounts', label: 'Mail Hesabları', icon: MailPlus }]
