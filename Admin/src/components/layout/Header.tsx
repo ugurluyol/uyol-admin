@@ -17,6 +17,11 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     if (path === '/dashboard') return 'Dashboard';
     if (path === '/admin/regions') return 'Regionlar';
     if (path === '/admin/landing-analytics') return 'Landing Analitikası';
+    if (path.startsWith('/tasks/reports')) return 'Tapşırıqlar — Hesabatlar';
+    if (path.startsWith('/tasks/settings')) return 'Tapşırıqlar — Ayarlar & WhatsApp Bot';
+    if (path.startsWith('/tasks/calendar')) return 'Tapşırıqlar — Təqvim';
+    if (path.startsWith('/tasks/list')) return 'Tapşırıqlar — Siyahı';
+    if (path.startsWith('/tasks')) return 'Tapşırıqlar — Panom (Kanban)';
     if (path === '/mail') return 'Mail (Poçt)';
     if (path === '/mail/accounts') return 'Mail Hesabları';
     if (path.startsWith('/users')) return 'Users Management';

@@ -36,6 +36,7 @@ import MailAccounts from './pages/Mail/MailAccounts';
 const Dashboard = lazy(() => import('./pages/Dashboard/Dashboard'));
 const Regions = lazy(() => import('./pages/Regions/Regions'));
 const LandingAnalytics = lazy(() => import('./pages/LandingAnalytics/LandingAnalytics'));
+const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
 
 const PageFallback = () => (
   <div className="space-y-4">
@@ -116,6 +117,58 @@ export const App: React.FC = () => {
                     <Route path="/complaints" element={<Complaints />} />
                     <Route path="/admin/tasks" element={<AdminTasks />} />
                     <Route path="/employee/tasks" element={<MyTasks />} />
+                    <Route
+                      path="/tasks"
+                      element={<Navigate to="/tasks/board" replace />}
+                    />
+                    <Route
+                      path="/tasks/board"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <TasksPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/tasks/list"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <TasksPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/tasks/calendar"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <TasksPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/tasks/reports"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <TasksPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/tasks/settings"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <TasksPage />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/tasks/:code"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <TasksPage />
+                        </Suspense>
+                      }
+                    />
                     <Route path="/employee/leads" element={<MyLeads />} />
                     <Route path="/analytics" element={<Analytics />} />
                     <Route path="/notifications" element={<Notifications />} />

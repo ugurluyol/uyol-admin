@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -33,6 +33,13 @@ import {
   MailPlus,
   Map,
   Globe,
+  ChevronDown,
+  ChevronRight,
+  Kanban,
+  ListChecks,
+  CalendarDays,
+  PieChart,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -44,6 +51,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const { logout, user, isSuperAdmin, mailSession, mailEmail } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [tasksMenuOpen, setTasksMenuOpen] = useState(() => location.pathname.startsWith('/tasks'));
+
+  const taskSubItems = [
+    { to: '/tasks/board', label: 'Panom (Kanban)', icon: Kanban },
+    { to: '/tasks/list', label: 'Siyahı', icon: ListChecks },
+    { to: '/tasks/calendar', label: 'Təqvim', icon: CalendarDays },
+    { to: '/tasks/reports', label: 'Hesabatlar', icon: PieChart },
+    { to: '/tasks/settings', label: 'Ayarlar', icon: SlidersHorizontal },
+  ];
 
   const { data: mailFoldersData } = useQuery({
     queryKey: ['mail-folders', mailEmail],
@@ -175,6 +192,50 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
         {/* Navigation list */}
         <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
+          {/* Task Management Collapsible Group (All team roles: Admin, Manager, Employee) */}
+          <div className="mb-1">
+            <button
+              type="button"
+              onClick={() => setTasksMenuOpen((o) => !o)}
+              className={`flex items-center justify-between w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 ${
+                location.pathname.startsWith('/tasks')
+                  ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-400'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-850'
+              }`}
+            >
+              <span className="flex items-center">
+                <CheckSquare className="h-5 w-5 mr-3 text-brand-600 dark:text-brand-400" />
+                <span>Tapşırıqlar</span>
+              </span>
+              {tasksMenuOpen ? (
+                <ChevronDown className="h-4 w-4 text-slate-400" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              )}
+            </button>
+            {tasksMenuOpen && (
+              <div className="mt-1 ml-4 pl-3 border-l border-slate-200 dark:border-slate-800 space-y-0.5">
+                {taskSubItems.map((sub) => (
+                  <NavLink
+                    key={sub.to}
+                    to={sub.to}
+                    onClick={onClose}
+                    className={({ isActive }) =>
+                      `flex items-center px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                        isActive
+                          ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 font-semibold'
+                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`
+                    }
+                  >
+                    <sub.icon className="h-4 w-4 mr-2.5 shrink-0" />
+                    <span className="truncate">{sub.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            )}
+          </div>
+
           {navItems.map((item) => (
             <NavLink
               key={item.to}

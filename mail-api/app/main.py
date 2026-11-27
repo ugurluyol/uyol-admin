@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import mimetypes
@@ -49,6 +50,9 @@ from .dms import (
 from .imap_client import MailClient
 from .landing_analytics import create_landing_analytics_router, ensure_landing_analytics_table
 from .stats_router import create_stats_router
+from .tasks_router import create_tasks_router
+from .tasks_scheduler import scheduler_loop
+from .tasks_schema import ensure_tasks_schema
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("uyol-mail-api")
@@ -68,7 +72,21 @@ async def lifespan(_app: FastAPI):
         logger.info("Ensured landing_analytics_events table and indexes")
     except Exception as exc:
         logger.exception("Landing analytics schema warning: %s", exc)
-    yield
+    try:
+        ensure_tasks_schema()
+        logger.info("Ensured Task Management & WhatsApp Bot tables and indexes")
+    except Exception as exc:
+        logger.exception("Task Management schema warning: %s", exc)
+
+    sched_task = asyncio.create_task(scheduler_loop())
+    try:
+        yield
+    finally:
+        sched_task.cancel()
+        try:
+            await sched_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="UYOL Mail Integration API", version="1.0.0", lifespan=lifespan)
@@ -960,7 +978,8 @@ async def remove_mail_account(email: str, admin=Depends(require_super_admin)):
     return {"status": "deleted", "message": f"{target} silindi"}
 
 
-# Register Statistics & Landing Analytics routers (JWT-protected for admin endpoints)
+# Register Statistics, Landing Analytics, and Task Management + WhatsApp Bot routers
 app.include_router(create_stats_router(get_current_admin))
 app.include_router(create_landing_analytics_router(get_current_admin))
+app.include_router(create_tasks_router(get_current_admin))
 

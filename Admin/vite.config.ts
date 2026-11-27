@@ -19,6 +19,10 @@ export default defineConfig({
         target: 'https://admin.uyol.app',
         changeOrigin: true,
       },
+      '/tasks-api': {
+        target: 'https://admin.uyol.app',
+        changeOrigin: true,
+      },
     },
   },
 })

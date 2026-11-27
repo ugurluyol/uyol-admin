@@ -1,4 +1,4 @@
-"""
+ """
 Standalone optional demo seed script for `landing_analytics_events`.
 NEVER deletes or modifies any real UYOL business tables (users, trips, bookings, parcels).
 Usage (only in test environments if you want synthetic landing data):
