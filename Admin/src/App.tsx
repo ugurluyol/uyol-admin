@@ -20,8 +20,6 @@ import Reports from './pages/Reports/Reports';
 import Analytics from './pages/Analytics/Analytics';
 import Notifications from './pages/Notifications/Notifications';
 import PotentialCustomers from './pages/PotentialCustomers/PotentialCustomers';
-import { AdminTasks } from './pages/EmployeeTasks/AdminTasks';
-import { MyTasks } from './pages/EmployeeTasks/MyTasks';
 import { MyLeads } from './pages/PotentialCustomers/MyLeads';
 import { Reviews } from './pages/Reviews/Reviews';
 import { Complaints } from './pages/Complaints/Complaints';
@@ -115,8 +113,8 @@ export const App: React.FC = () => {
                     <Route path="/potential-customers" element={<PotentialCustomers />} />
                     <Route path="/reviews" element={<Reviews />} />
                     <Route path="/complaints" element={<Complaints />} />
-                    <Route path="/admin/tasks" element={<AdminTasks />} />
-                    <Route path="/employee/tasks" element={<MyTasks />} />
+                    <Route path="/admin/tasks" element={<Navigate to="/tasks/board" replace />} />
+                    <Route path="/employee/tasks" element={<Navigate to="/tasks/board" replace />} />
                     <Route
                       path="/tasks"
                       element={<Navigate to="/tasks/board" replace />}
