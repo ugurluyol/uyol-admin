@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { mailApi } from '../../api/mail.api';
+import { supportApi } from '../../api/support.api';
 import {
   LayoutDashboard,
   Users,
@@ -40,6 +41,7 @@ import {
   PieChart,
   SlidersHorizontal,
   Search,
+  Headset,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -78,6 +80,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   const inboxUnread =
     mailFoldersData?.folders?.find((f) => f.type === 'inbox')?.unread ?? 0;
+
+  const { data: supportQueueStats } = useQuery({
+    queryKey: ['admin-support-queue-stats'],
+    queryFn: () => supportApi.getQueueStats(),
+    refetchInterval: 30000,
+    retry: false,
+  });
+
+  const supportWaitingCount = supportQueueStats?.waitingCount ?? 0;
 
   const handleLogout = async () => {
     await logout();
@@ -122,6 +133,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           label: 'Əməliyyatlar',
           icon: ShieldAlert,
           items: [
+            {
+              to: '/support',
+              label: 'Canlı Dəstək',
+              icon: Headset,
+              badge: supportWaitingCount > 0 ? supportWaitingCount : undefined,
+            },
             { to: '/employee/leads', label: 'My Leads', icon: UserPlus },
             { to: '/rules', label: 'Trip Rules', icon: ShieldAlert },
           ],
@@ -160,6 +177,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           label: 'Əlaqə və Poçt',
           icon: Mail,
           items: [
+            {
+              to: '/support',
+              label: 'Canlı Dəstək (Support)',
+              icon: Headset,
+              badge: supportWaitingCount > 0 ? supportWaitingCount : undefined,
+            },
             {
               to: '/mail',
               label: 'Mail (Poçt)',

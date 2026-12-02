@@ -35,6 +35,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard/Dashboard'));
 const Regions = lazy(() => import('./pages/Regions/Regions'));
 const LandingAnalytics = lazy(() => import('./pages/LandingAnalytics/LandingAnalytics'));
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
+const SupportChat = lazy(() => import('./pages/Support/SupportChat'));
 
 const PageFallback = () => (
   <div className="space-y-4">
@@ -170,6 +171,14 @@ export const App: React.FC = () => {
                     <Route path="/employee/leads" element={<MyLeads />} />
                     <Route path="/analytics" element={<Analytics />} />
                     <Route path="/notifications" element={<Notifications />} />
+                    <Route
+                      path="/support"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <SupportChat />
+                        </Suspense>
+                      }
+                    />
                     <Route path="/chat-templates" element={<ChatTemplates />} />
                     <Route path="/mail" element={<Mail />} />
                     <Route path="/mail/accounts" element={<MailAccounts />} />

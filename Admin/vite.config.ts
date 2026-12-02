@@ -11,6 +11,11 @@ export default defineConfig({
         target: 'https://api.uyol.app',
         changeOrigin: true,
       },
+      '/ws': {
+        target: 'https://api.uyol.app',
+        changeOrigin: true,
+        ws: true,
+      },
       '/mail-api': {
         target: 'https://admin.uyol.app',
         changeOrigin: true,

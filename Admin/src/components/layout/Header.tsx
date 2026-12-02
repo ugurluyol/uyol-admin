@@ -1,6 +1,6 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Bell, User, Mail } from 'lucide-react';
+import { Menu, Bell, User, Mail, Headset } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 interface HeaderProps {
@@ -24,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     if (path.startsWith('/tasks')) return 'Tapşırıqlar — Panom (Kanban)';
     if (path === '/mail') return 'Mail (Poçt)';
     if (path === '/mail/accounts') return 'Mail Hesabları';
+    if (path.startsWith('/support')) return 'Canlı Dəstək (Support)';
     if (path.startsWith('/users')) return 'Users Management';
     if (path.startsWith('/drivers')) return 'Drivers Management';
     if (path.startsWith('/promocodes')) return 'Promocodes Management';
@@ -54,8 +55,19 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
         </h1>
       </div>
 
-      {/* Right side: Mail + Bell icon + Profile card */}
+      {/* Right side: Support + Mail + Bell icon + Profile card */}
       <div className="flex items-center space-x-3">
+        {/* Quick Support Chat shortcut */}
+        <button
+          type="button"
+          onClick={() => navigate('/support')}
+          title="Canlı Dəstək (Support)"
+          aria-label="Canlı Dəstək"
+          className="relative p-1.5 rounded-lg text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850 hover:text-brand-600 transition-colors focus-visible:outline-2 focus-visible:outline-brand-600"
+        >
+          <Headset className="h-5 w-5" aria-hidden="true" />
+        </button>
+
         {/* Quick Mail shortcut */}
         <button
           onClick={() => navigate('/mail')}

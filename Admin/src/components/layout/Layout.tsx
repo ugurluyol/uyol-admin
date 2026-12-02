@@ -6,7 +6,7 @@ import { Header } from './Header';
 export const Layout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
-  const isMailPage = location.pathname === '/mail';
+  const isWidePage = location.pathname === '/mail' || location.pathname.startsWith('/support');
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
@@ -20,7 +20,7 @@ export const Layout: React.FC = () => {
 
         {/* Content Body */}
         <main className="flex-1 overflow-y-auto px-6 py-6 focus:outline-none">
-          <div className={`${isMailPage ? 'max-w-[1600px]' : 'max-w-7xl'} mx-auto space-y-6`}>
+          <div className={`${isWidePage ? 'max-w-[1600px]' : 'max-w-7xl'} mx-auto space-y-6`}>
             <Outlet />
           </div>
         </main>
