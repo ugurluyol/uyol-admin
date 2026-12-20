@@ -185,7 +185,7 @@ jobs:
           if not raw:
               sys.exit(1)
 
-          # Support single-line base64-encoded PEM/OpenSSH key (e.g. `base64 -w0 ~/.ssh/github_deploy`)
+          # 1) Support single-line base64-encoded full PEM/OpenSSH file
           if "-----BEGIN" not in raw:
               try:
                   decoded = base64.b64decode(re.sub(r"\s+", "", raw)).decode("utf-8", errors="strict")
@@ -194,6 +194,13 @@ jobs:
               except Exception:
                   pass
 
+          # 2) Support bare OpenSSH private key body pasted without BEGIN/END header lines
+          if "-----BEGIN" not in raw:
+              compact = re.sub(r"\s+", "", raw)
+              if compact.startswith("b3BlbnNzaC1rZXktdjE"):
+                  wrapped = "\n".join(textwrap.wrap(compact, 70))
+                  raw = f"-----BEGIN OPENSSH PRIVATE KEY-----\n{wrapped}\n-----END OPENSSH PRIVATE KEY-----\n"
+
           raw = raw.replace("\r\n", "\n").replace("\r", "\n")
           m = re.search(
               r"(-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----)(.*?)(-----END [A-Z0-9 ]+PRIVATE KEY-----)",
@@ -201,8 +208,7 @@ jobs:
               flags=re.S,
           )
           if not m:
-              print("ERROR: SSH_PRIVATE_KEY does not contain a valid BEGIN/END PRIVATE KEY block!", file=sys.stderr)
-              print(f"Length={len(raw)}, first_chars={raw[:24]!r}", file=sys.stderr)
+              print(f"ERROR: SSH_PRIVATE_KEY does not contain a valid private key (len={len(raw)})!", file=sys.stderr)
               sys.exit(1)
 
           header, body, footer = m.group(1).strip(), m.group(2), m.group(3).strip()
@@ -342,6 +348,12 @@ jobs:
               except Exception:
                   pass
 
+          if "-----BEGIN" not in raw:
+              compact = re.sub(r"\s+", "", raw)
+              if compact.startswith("b3BlbnNzaC1rZXktdjE"):
+                  wrapped = "\n".join(textwrap.wrap(compact, 70))
+                  raw = f"-----BEGIN OPENSSH PRIVATE KEY-----\n{wrapped}\n-----END OPENSSH PRIVATE KEY-----\n"
+
           raw = raw.replace("\r\n", "\n").replace("\r", "\n")
           m = re.search(
               r"(-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----)(.*?)(-----END [A-Z0-9 ]+PRIVATE KEY-----)",
@@ -349,7 +361,7 @@ jobs:
               flags=re.S,
           )
           if not m:
-              print("ERROR: SSH_PRIVATE_KEY does not contain a valid BEGIN/END PRIVATE KEY block!", file=sys.stderr)
+              print(f"ERROR: SSH_PRIVATE_KEY does not contain a valid private key (len={len(raw)})!", file=sys.stderr)
               sys.exit(1)
 
           header, body, footer = m.group(1).strip(), m.group(2), m.group(3).strip()
