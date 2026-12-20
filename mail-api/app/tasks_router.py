@@ -5,15 +5,18 @@ Meta Webhook (/webhooks/whatsapp) enforces verify_token on GET and HMAC-SHA256 X
 returns 200 immediately, and processes inbound messages asynchronously via BackgroundTasks.
 """
 
+import asyncio
 import csv
 import io
 import json
 import logging
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -47,6 +50,22 @@ from .whatsapp_parser import (
 )
 
 logger = logging.getLogger("uyol-tasks-router")
+
+ERP_BASE_URL = os.getenv("ERP_BASE_URL", "https://erp.uyol.app").rstrip("/")
+ALLOWED_ERP_PROXY_SERVICES = frozenset(
+    {"admin", "email", "logistics", "tasks", "finance", "hr", "crm", "legal", "analytics", "road"}
+)
+
+
+def build_erp_upstream_url(service: str, subpath: str, base_url: Optional[str] = None) -> str:
+    svc = (service or "").strip().lower()
+    if svc not in ALLOWED_ERP_PROXY_SERVICES:
+        raise HTTPException(status_code=400, detail=f"İcazəsiz ERP servisi: {service}")
+    clean_sub = (subpath or "").lstrip("/")
+    if ".." in clean_sub or "://" in clean_sub or clean_sub.startswith("\\"):
+        raise HTTPException(status_code=400, detail="Yanlış ERP sorğu yolu")
+    root = (base_url or ERP_BASE_URL).rstrip("/")
+    return f"{root}/svc/{svc}/{clean_sub}" if clean_sub else f"{root}/svc/{svc}"
 
 
 # ---------------------------------------------------------------------------
@@ -1782,5 +1801,110 @@ def create_tasks_router(get_current_admin_dep) -> APIRouter:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM support_agent_assignments WHERE employee_id = %s", (employee_id,))
         return {"ok": True, "employeeId": employee_id, "isAssigned": False}
+
+    # -----------------------------------------------------------------------
+    # 9. Cross-Server ERP Proxy (admin.uyol.app -> erp.uyol.app, SuperAdmin only)
+    # -----------------------------------------------------------------------
+
+    @router.get("/tasks-api/erp-proxy/_health")
+    async def erp_proxy_health(profile=Depends(get_current_admin_dep)):
+        actor = _resolve_actor(profile)
+        if actor["taskRole"] != "admin":
+            raise HTTPException(status_code=403, detail="ERP idarəetməsi yalnız Super Admin üçün əlçatandır")
+
+        services_order = [
+            "admin", "logistics", "tasks", "finance", "hr",
+            "crm", "legal", "analytics", "email", "road",
+        ]
+
+        async def _probe(client: httpx.AsyncClient, svc: str) -> Dict[str, Any]:
+            url = build_erp_upstream_url(svc, "health")
+            try:
+                resp = await client.get(url)
+                ok = 200 <= resp.status_code < 300
+                data = resp.json() if ok and "application/json" in (resp.headers.get("content-type") or "") else {}
+                return {
+                    "service": svc,
+                    "ok": ok,
+                    "statusCode": resp.status_code,
+                    "version": data.get("version") if isinstance(data, dict) else None,
+                    "detail": data if isinstance(data, dict) else None,
+                }
+            except Exception as exc:
+                return {
+                    "service": svc,
+                    "ok": False,
+                    "statusCode": 0,
+                    "error": str(exc)[:180],
+                }
+
+        async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as client:
+            results = await asyncio.gather(*[_probe(client, s) for s in services_order])
+
+        online_count = sum(1 for r in results if r["ok"])
+        return {
+            "erpBaseUrl": ERP_BASE_URL,
+            "onlineCount": online_count,
+            "totalCount": len(results),
+            "services": results,
+        }
+
+    @router.api_route(
+        "/tasks-api/erp-proxy/{service}/{subpath:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    )
+    async def erp_proxy_forward(
+        service: str,
+        subpath: str,
+        request: Request,
+        profile=Depends(get_current_admin_dep),
+    ):
+        actor = _resolve_actor(profile)
+        if actor["taskRole"] != "admin":
+            raise HTTPException(status_code=403, detail="ERP idarəetməsi yalnız Super Admin üçün əlçatandır")
+
+        upstream_url = build_erp_upstream_url(service, subpath)
+        fwd_headers: Dict[str, str] = {"Accept": request.headers.get("accept", "application/json")}
+        erp_auth = request.headers.get("x-erp-authorization")
+        if erp_auth:
+            fwd_headers["Authorization"] = erp_auth
+        ct = request.headers.get("content-type")
+        if ct and request.method in ("POST", "PUT", "PATCH"):
+            fwd_headers["Content-Type"] = ct
+
+        body = await request.body() if request.method in ("POST", "PUT", "PATCH") else None
+        params = list(request.query_params.multi_items())
+
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+                upstream_resp = await client.request(
+                    method=request.method,
+                    url=upstream_url,
+                    params=params,
+                    headers=fwd_headers,
+                    content=body,
+                )
+        except httpx.TimeoutException as exc:
+            raise HTTPException(
+                status_code=504,
+                detail=f"ERP serverinə ({ERP_BASE_URL}) qoşulma zamanı vaxt aşımı oldu.",
+            ) from exc
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"ERP serverinə ({ERP_BASE_URL}) qoşulmaq mümkün olmadı: {str(exc)[:180]}",
+            ) from exc
+
+        resp_headers: Dict[str, str] = {}
+        disp = upstream_resp.headers.get("content-disposition")
+        if disp:
+            resp_headers["Content-Disposition"] = disp
+
+        return Response(
+            content=upstream_resp.content,
+            status_code=upstream_resp.status_code,
+            media_type=upstream_resp.headers.get("content-type", "application/json"),
+            headers=resp_headers,
+        )
 
     return router

@@ -12,12 +12,12 @@ on:
       target:
         description: "Nə deploy olunsun?"
         required: true
-        default: "admin"
+        default: "all"
         type: choice
         options:
+          - all
           - admin
           - mail-api
-          - all
 
 concurrency:
   group: uyol-admin-cicd-${{ github.ref }}
@@ -63,7 +63,7 @@ jobs:
             CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
           elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ] || ! git rev-parse HEAD~1 >/dev/null 2>&1; then
             echo "admin=true" >> "$GITHUB_OUTPUT"
-            echo "mail_api=false" >> "$GITHUB_OUTPUT"
+            echo "mail_api=true" >> "$GITHUB_OUTPUT"
             exit 0
           else
             CHANGED=$(git diff --name-only HEAD~1 HEAD)
@@ -78,7 +78,7 @@ jobs:
           if echo "$CHANGED" | grep -qE '^(Admin/|\.github/workflows/)'; then
             ADMIN_CHANGED=true
           fi
-          if echo "$CHANGED" | grep -qE '^mail-api/'; then
+          if echo "$CHANGED" | grep -qE '^(mail-api/|\.github/workflows/)'; then
             MAIL_API_CHANGED=true
           fi
 
@@ -168,6 +168,68 @@ jobs:
       - name: Install rsync & sshpass
         run: sudo apt-get update -qq && sudo apt-get install -y -qq rsync sshpass
 
+      - name: Prepare & validate SSH credentials
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
+            mkdir -p ~/.ssh
+            chmod 700 ~/.ssh
+            python3 - << 'PYEOF'
+          import base64, os, re, sys, textwrap
+          from pathlib import Path
+
+          raw = os.environ.get("SSH_PRIVATE_KEY", "").strip()
+          if not raw:
+              sys.exit(1)
+
+          # Support single-line base64-encoded PEM/OpenSSH key (e.g. `base64 -w0 ~/.ssh/github_deploy`)
+          if "-----BEGIN" not in raw:
+              try:
+                  decoded = base64.b64decode(re.sub(r"\s+", "", raw)).decode("utf-8", errors="strict")
+                  if "-----BEGIN" in decoded:
+                      raw = decoded
+              except Exception:
+                  pass
+
+          raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+          m = re.search(
+              r"(-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----)(.*?)(-----END [A-Z0-9 ]+PRIVATE KEY-----)",
+              raw,
+              flags=re.S,
+          )
+          if not m:
+              print("ERROR: SSH_PRIVATE_KEY does not contain a valid BEGIN/END PRIVATE KEY block!", file=sys.stderr)
+              print(f"Length={len(raw)}, first_chars={raw[:24]!r}", file=sys.stderr)
+              sys.exit(1)
+
+          header, body, footer = m.group(1).strip(), m.group(2), m.group(3).strip()
+          # Preserve PEM headers like Proc-Type/DEK-Info if present, otherwise normalize base64 wrapping
+          if "Proc-Type:" in body or "DEK-Info:" in body:
+              normalized = f"{header}\n{body.strip()}\n{footer}\n"
+          else:
+              b64_clean = re.sub(r"\s+", "", body)
+              wrapped = "\n".join(textwrap.wrap(b64_clean, 70))
+              normalized = f"{header}\n{wrapped}\n{footer}\n"
+
+          key_path = Path.home() / ".ssh" / "deploy_key"
+          key_path.write_text(normalized, encoding="utf-8", newline="\n")
+          os.chmod(key_path, 0o600)
+          print(f"Prepared SSH key: header={header!r}, bytes={len(normalized)}")
+          PYEOF
+
+            if ! ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1; then
+              echo "::error::SSH_PRIVATE_KEY secret is malformed or truncated (libcrypto error). On your AWS server run: base64 -w0 /home/ubuntu/.ssh/github_deploy (or your .pem key) and paste that single line into GitHub Secret SSH_PRIVATE_KEY."
+              exit 1
+            fi
+            echo "SSH private key validated successfully."
+          elif [ -z "${SSH_PASSWORD:-}" ]; then
+            echo "::error::Either SSH_PRIVATE_KEY or SSH_PASSWORD secret must be set!"
+            exit 1
+          fi
+
       - name: Sync Admin source & rebuild Docker container on AWS
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -181,27 +243,19 @@ jobs:
           : "${SSH_HOST:?SSH_HOST secret is not set}"
           : "${SSH_USERNAME:?SSH_USERNAME secret is not set}"
 
-          SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${SSH_PORT}"
+          SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -p ${SSH_PORT}"
           SSH_CMD="ssh"
+          RSYNC_RSH="ssh ${SSH_OPTS}"
 
           if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
-            mkdir -p ~/.ssh
-            printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-            chmod 600 ~/.ssh/deploy_key
-            SSH_OPTS="${SSH_OPTS} -i ~/.ssh/deploy_key"
-          elif [ -n "${SSHPASS:-}" ]; then
-            SSH_CMD="sshpass -e ssh"
+            SSH_OPTS="${SSH_OPTS} -i ${HOME}/.ssh/deploy_key"
+            RSYNC_RSH="ssh ${SSH_OPTS}"
           else
-            echo "ERROR: Either SSH_PRIVATE_KEY or SSH_PASSWORD secret must be set!"
-            exit 1
+            SSH_CMD="sshpass -e ssh"
+            RSYNC_RSH="sshpass -e ssh ${SSH_OPTS}"
           fi
 
           $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" "mkdir -p ${DEPLOY_DIR}"
-
-          RSYNC_RSH="ssh ${SSH_OPTS}"
-          if [ -z "${SSH_PRIVATE_KEY:-}" ]; then
-            RSYNC_RSH="sshpass -e ssh ${SSH_OPTS}"
-          fi
 
           rsync -az --delete \
             --exclude='.git' \
@@ -247,7 +301,7 @@ jobs:
           EOF
 
   # ---------------------------------------------------------------------------
-  # 5. CD — Deploy Mail / Analytics / Tasks API to AWS EC2
+  # 5. CD — Deploy Mail / Analytics / Tasks / ERP-Proxy API to AWS EC2
   # ---------------------------------------------------------------------------
   deploy-mail-api:
     name: Deploy — Mail & Tasks API
@@ -263,6 +317,64 @@ jobs:
       - name: Install rsync & sshpass
         run: sudo apt-get update -qq && sudo apt-get install -y -qq rsync sshpass
 
+      - name: Prepare & validate SSH credentials
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
+            mkdir -p ~/.ssh
+            chmod 700 ~/.ssh
+            python3 - << 'PYEOF'
+          import base64, os, re, sys, textwrap
+          from pathlib import Path
+
+          raw = os.environ.get("SSH_PRIVATE_KEY", "").strip()
+          if not raw:
+              sys.exit(1)
+
+          if "-----BEGIN" not in raw:
+              try:
+                  decoded = base64.b64decode(re.sub(r"\s+", "", raw)).decode("utf-8", errors="strict")
+                  if "-----BEGIN" in decoded:
+                      raw = decoded
+              except Exception:
+                  pass
+
+          raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+          m = re.search(
+              r"(-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----)(.*?)(-----END [A-Z0-9 ]+PRIVATE KEY-----)",
+              raw,
+              flags=re.S,
+          )
+          if not m:
+              print("ERROR: SSH_PRIVATE_KEY does not contain a valid BEGIN/END PRIVATE KEY block!", file=sys.stderr)
+              sys.exit(1)
+
+          header, body, footer = m.group(1).strip(), m.group(2), m.group(3).strip()
+          if "Proc-Type:" in body or "DEK-Info:" in body:
+              normalized = f"{header}\n{body.strip()}\n{footer}\n"
+          else:
+              b64_clean = re.sub(r"\s+", "", body)
+              wrapped = "\n".join(textwrap.wrap(b64_clean, 70))
+              normalized = f"{header}\n{wrapped}\n{footer}\n"
+
+          key_path = Path.home() / ".ssh" / "deploy_key"
+          key_path.write_text(normalized, encoding="utf-8", newline="\n")
+          os.chmod(key_path, 0o600)
+          PYEOF
+
+            if ! ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1; then
+              echo "::error::SSH_PRIVATE_KEY secret is malformed or truncated (libcrypto error). On your AWS server run: base64 -w0 /home/ubuntu/.ssh/github_deploy (or your .pem key) and paste that single line into GitHub Secret SSH_PRIVATE_KEY."
+              exit 1
+            fi
+            echo "SSH private key validated successfully."
+          elif [ -z "${SSH_PASSWORD:-}" ]; then
+            echo "::error::Either SSH_PRIVATE_KEY or SSH_PASSWORD secret must be set!"
+            exit 1
+          fi
+
       - name: Sync mail-api & rebuild container on AWS
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -270,31 +382,56 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSHPASS: ${{ secrets.SSH_PASSWORD }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-          MAIL_API_DIR: ${{ secrets.MAIL_API_DEPLOY_DIR || '/opt/uyol-mail-api' }}
+          MAIL_API_DIR_OVERRIDE: ${{ secrets.MAIL_API_DEPLOY_DIR }}
         run: |
           set -euo pipefail
           : "${SSH_HOST:?SSH_HOST secret is not set}"
           : "${SSH_USERNAME:?SSH_USERNAME secret is not set}"
 
-          SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${SSH_PORT}"
+          SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -p ${SSH_PORT}"
           SSH_CMD="ssh"
           RSYNC_RSH="ssh ${SSH_OPTS}"
 
           if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
-            mkdir -p ~/.ssh
-            printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-            chmod 600 ~/.ssh/deploy_key
-            SSH_OPTS="${SSH_OPTS} -i ~/.ssh/deploy_key"
+            SSH_OPTS="${SSH_OPTS} -i ${HOME}/.ssh/deploy_key"
             RSYNC_RSH="ssh ${SSH_OPTS}"
-          elif [ -n "${SSHPASS:-}" ]; then
+          else
             SSH_CMD="sshpass -e ssh"
             RSYNC_RSH="sshpass -e ssh ${SSH_OPTS}"
-          else
-            echo "ERROR: Either SSH_PRIVATE_KEY or SSH_PASSWORD secret must be set!"
-            exit 1
           fi
 
-          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" "mkdir -p ${MAIL_API_DIR}"
+          # Auto-detect mail-api directory on AWS if MAIL_API_DEPLOY_DIR secret is not explicitly set
+          RESOLVED_DIR=$($SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" bash -s -- "${MAIL_API_DIR_OVERRIDE:-}" << 'DETECT_EOF'
+            OVERRIDE="$1"
+            if [ -n "$OVERRIDE" ]; then
+              echo "$OVERRIDE"
+              exit 0
+            fi
+            DOCKER="docker"
+            if ! docker ps >/dev/null 2>&1; then
+              DOCKER="sudo docker"
+            fi
+            COMPOSE_DIR=$($DOCKER inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' uyol-mail-api 2>/dev/null || true)
+            if [ -n "$COMPOSE_DIR" ] && [ -d "$COMPOSE_DIR/mail-api" ]; then
+              echo "$COMPOSE_DIR/mail-api"
+              exit 0
+            elif [ -n "$COMPOSE_DIR" ] && [ -d "$COMPOSE_DIR" ]; then
+              echo "$COMPOSE_DIR"
+              exit 0
+            fi
+            for cand in /opt/uyol-mail-api /opt/uyol-mailserver/mail-api /root/uyol-mail-api; do
+              if [ -d "$cand" ]; then
+                echo "$cand"
+                exit 0
+              fi
+            done
+            echo "/opt/uyol-mail-api"
+          DETECT_EOF
+          )
+          RESOLVED_DIR=$(echo "$RESOLVED_DIR" | tr -d '\r' | tail -n1)
+          echo "Resolved MAIL_API_DIR on AWS: ${RESOLVED_DIR}"
+
+          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" "mkdir -p '${RESOLVED_DIR}'"
 
           rsync -az --delete \
             --exclude='.env' \
@@ -304,9 +441,9 @@ jobs:
             --exclude='.venv' \
             --exclude='.pytest_cache' \
             -e "$RSYNC_RSH" \
-            mail-api/ "${SSH_USERNAME}@${SSH_HOST}:${MAIL_API_DIR}/"
+            mail-api/ "${SSH_USERNAME}@${SSH_HOST}:${RESOLVED_DIR}/"
 
-          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" bash -s -- "${MAIL_API_DIR}" << 'EOF'
+          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" bash -s -- "${RESOLVED_DIR}" << 'EOF'
             set -euo pipefail
             MAIL_API_DIR="$1"
             cd "$MAIL_API_DIR"
@@ -316,15 +453,17 @@ jobs:
               DOCKER="sudo docker"
             fi
 
-            echo "=== Building & restarting uyol-mail-api ==="
+            echo "=== Building & restarting uyol-mail-api in ${MAIL_API_DIR} ==="
             if [ -f docker-compose.yml ]; then
               $DOCKER build -t uyol-mail-api:latest .
               $DOCKER compose up -d --force-recreate
             elif [ -f ../docker-compose.yml ]; then
+              $DOCKER build -t uyol-mail-api:latest .
               cd ..
-              $DOCKER compose up -d --build mail-api
+              $DOCKER compose up -d --force-recreate uyol-mail-api || $DOCKER compose up -d --force-recreate mail-api
             else
               $DOCKER build -t uyol-mail-api:latest .
+              # Recreate container preserving existing env/network if possible, or restart
               $DOCKER restart uyol-mail-api || true
             fi
 

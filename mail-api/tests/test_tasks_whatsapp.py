@@ -245,5 +245,28 @@ class TestRBACAndBotStateMachine(unittest.TestCase):
             self.assertIn("qeydiyyatlı deyil", sent_text)
 
 
+class ErpProxySecurityTests(unittest.TestCase):
+    def test_valid_erp_proxy_url(self):
+        from app.tasks_router import build_erp_upstream_url
+
+        url = build_erp_upstream_url("admin", "api/v1/auth/accounts/owner", base_url="https://erp.uyol.app")
+        self.assertEqual(url, "https://erp.uyol.app/svc/admin/api/v1/auth/accounts/owner")
+
+        url2 = build_erp_upstream_url("email", "/api/v1/email/domains", base_url="https://erp.uyol.app/")
+        self.assertEqual(url2, "https://erp.uyol.app/svc/email/api/v1/email/domains")
+
+    def test_blocks_unlisted_service_and_traversal(self):
+        from fastapi import HTTPException
+        from app.tasks_router import build_erp_upstream_url
+
+        with self.assertRaises(HTTPException) as ctx:
+            build_erp_upstream_url("internal-secret", "health")
+        self.assertEqual(ctx.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as ctx2:
+            build_erp_upstream_url("admin", "../../etc/passwd")
+        self.assertEqual(ctx2.exception.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()
