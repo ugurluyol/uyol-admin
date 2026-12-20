@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { mailApi } from '../../api/mail.api';
-import { supportApi } from '../../api/support.api';
+import { usePanelMode } from '../../context/PanelModeContext';
 import BrandLogo from '../ui/BrandLogo';
 import {
   LayoutDashboard,
@@ -22,7 +20,6 @@ import {
   BarChart3,
   Bell,
   UserPlus,
-  CheckSquare,
   Star,
   MessageSquare,
   Package,
@@ -30,19 +27,14 @@ import {
   Calculator,
   AlertTriangle,
   UserX,
-  Mail,
-  MailPlus,
   Map,
   Globe,
   ChevronDown,
   ChevronRight,
-  Kanban,
-  ListChecks,
-  CalendarDays,
-  PieChart,
-  SlidersHorizontal,
   Search,
-  Headset,
+  Building2,
+  Mail,
+  Activity,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -66,30 +58,11 @@ interface NavGroup {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
-  const { logout, user, isSuperAdmin, mailSession, mailEmail } = useAuth();
+  const { logout, user, isSuperAdmin } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { panelMode } = usePanelMode();
   const navigate = useNavigate();
   const location = useLocation();
-
-  const { data: mailFoldersData } = useQuery({
-    queryKey: ['mail-folders', mailEmail],
-    queryFn: () => mailApi.getFolders(),
-    enabled: Boolean(mailSession),
-    refetchInterval: 60000,
-    retry: false,
-  });
-
-  const inboxUnread =
-    mailFoldersData?.folders?.find((f) => f.type === 'inbox')?.unread ?? 0;
-
-  const { data: supportQueueStats } = useQuery({
-    queryKey: ['admin-support-queue-stats'],
-    queryFn: () => supportApi.getQueueStats(),
-    refetchInterval: 30000,
-    retry: false,
-  });
-
-  const supportWaitingCount = supportQueueStats?.waitingCount ?? 0;
 
   const handleLogout = async () => {
     await logout();
@@ -110,7 +83,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     ? 'ADMIN'
     : user?.roles?.[0] || 'ADMIN';
 
-  const groups: NavGroup[] = isEmployee
+  // ERP Mode Sidebar (SuperAdmin only)
+  const erpGroups: NavGroup[] = [
+    {
+      id: 'erp-core',
+      label: 'ERP İdarəetmə',
+      icon: Building2,
+      items: [
+        { to: '/erp/overview', label: 'Ümumi baxış', icon: LayoutDashboard },
+        { to: '/erp/tenants', label: 'Tenantlar və DNS', icon: Globe },
+        { to: '/erp/users', label: 'İstifadəçilər', icon: Users },
+        { to: '/erp/email', label: 'E-poçt', icon: Mail },
+        { to: '/erp/audit', label: 'Audit və Dəstək', icon: Activity },
+      ],
+    },
+  ];
+
+  // UYOL Mode Sidebar (Tapşırıqlar, E-mail, Canlı Dəstək moved to Topbar!)
+  const uyolGroups: NavGroup[] = isEmployee
     ? [
         {
           id: 'analytics',
@@ -119,26 +109,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }],
         },
         {
-          id: 'tasks',
-          label: 'Tapşırıqlar',
-          icon: CheckSquare,
-          items: [
-            { to: '/tasks/board', label: 'Panom (Kanban)', icon: Kanban },
-            { to: '/tasks/list', label: 'Siyahı', icon: ListChecks },
-            { to: '/tasks/calendar', label: 'Təqvim', icon: CalendarDays },
-          ],
-        },
-        {
           id: 'operations',
           label: 'Əməliyyatlar',
           icon: ShieldAlert,
           items: [
-            {
-              to: '/support',
-              label: 'Canlı Dəstək',
-              icon: Headset,
-              badge: supportWaitingCount > 0 ? supportWaitingCount : undefined,
-            },
             { to: '/employee/leads', label: 'Müştəri müraciətləri', icon: UserPlus },
             { to: '/rules', label: 'Gediş Qaydaları', icon: ShieldAlert },
           ],
@@ -155,43 +129,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             { to: '/admin/landing-analytics', label: 'Landing Analitikası', icon: Globe },
             { to: '/analytics', label: 'Axtarış Analitikası', icon: Search },
             { to: '/reports', label: 'Həftəlik Hesabatlar', icon: FileText },
-          ],
-        },
-        {
-          id: 'tasks',
-          label: 'Tapşırıqlar',
-          icon: CheckSquare,
-          items: [
-            { to: '/tasks/board', label: 'Panom (Kanban)', icon: Kanban },
-            { to: '/tasks/list', label: 'Siyahı', icon: ListChecks },
-            { to: '/tasks/calendar', label: 'Təqvim', icon: CalendarDays },
-            { to: '/tasks/reports', label: 'Hesabatlar', icon: PieChart },
-            { to: '/tasks/settings', label: 'Ayarlar', icon: SlidersHorizontal },
-          ],
-        },
-        {
-          id: 'communication',
-          label: 'Əlaqə və Poçt',
-          icon: Mail,
-          items: [
-            {
-              to: '/support',
-              label: 'Canlı Dəstək',
-              icon: Headset,
-              badge: supportWaitingCount > 0 ? supportWaitingCount : undefined,
-            },
-            {
-              to: '/mail',
-              label: 'Mail (Poçt)',
-              icon: Mail,
-              badge: inboxUnread > 0 ? inboxUnread : undefined,
-              end: true,
-            },
-            ...(isSuperAdmin
-              ? [{ to: '/mail/accounts', label: 'Mail Hesabları', icon: MailPlus }]
-              : []),
-            { to: '/notifications', label: 'Bildirişlər', icon: Bell },
-            { to: '/chat-templates', label: 'Çat Şablonları', icon: MessageSquare },
           ],
         },
         {
@@ -227,21 +164,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             { to: '/advantages', label: 'Komfort Üstünlükləri', icon: Tags },
             { to: '/reviews', label: 'Rəylər', icon: Star },
             { to: '/complaints', label: 'Şikayətlər', icon: AlertTriangle },
+            { to: '/notifications', label: 'Bildirişlər', icon: Bell },
+            { to: '/chat-templates', label: 'Çat Şablonları', icon: MessageSquare },
           ],
         },
       ];
 
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    const curPath = location.pathname;
-    groups.forEach((g) => {
-      const hasMatch = g.items.some((item) =>
-        item.end ? curPath === item.to : curPath.startsWith(item.to)
-      );
-      initial[g.id] = hasMatch || g.id === 'analytics' || g.id === 'tasks';
-    });
-    return initial;
-  });
+  const groups = panelMode === 'erp' && isSuperAdmin ? erpGroups : uyolGroups;
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => ({
+    'erp-core': true,
+    analytics: true,
+    ocm: true,
+    'users-drivers': false,
+    services: false,
+    operations: true,
+  }));
 
   const toggleGroup = (groupId: string) => {
     setOpenGroups((prev) => ({
@@ -269,17 +207,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Brand Book Logo Header (Dark #1E1E1E splash cap with Lime «U» + White «YOL») */}
+        {/* Brand Book Logo Header */}
         <div className="flex items-center justify-between px-5 h-16 bg-[#1E1E1E] border-b border-[#333333]">
           <button
             type="button"
             onClick={() => {
-              navigate('/dashboard');
+              navigate(panelMode === 'erp' && isSuperAdmin ? '/erp/overview' : '/dashboard');
               onClose();
             }}
-            className="focus:outline-none"
+            className="focus:outline-none text-left"
           >
-            <BrandLogo variant="dark" size="md" showBadge={false} subtitle="Admin Panel" />
+            <BrandLogo
+              variant="dark"
+              size="md"
+              showBadge={false}
+              subtitle={panelMode === 'erp' && isSuperAdmin ? 'ERP Admin Panel' : 'Admin Panel'}
+            />
           </button>
           <span className="h-1.5 w-6 rounded-full bg-[#DDF32C]" aria-hidden="true" />
         </div>
@@ -318,8 +261,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         {/* Navigation list */}
         <nav className="flex-1 px-3 py-3 space-y-1.5 overflow-y-auto support-scroller">
           {groups.map((group) => {
-            const groupIsOpen = Boolean(openGroups[group.id]);
             const active = isGroupActive(group);
+            const groupIsOpen = openGroups[group.id] ?? active;
 
             return (
               <div key={group.id} className="mb-1">
@@ -364,27 +307,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                         }
                       >
                         {({ isActive }) => (
-                          <>
-                            <span className="flex items-center min-w-0">
-                              <sub.icon
-                                className={`h-3.5 w-3.5 mr-2 shrink-0 ${
-                                  isActive ? 'text-[#1E1E1E]' : 'opacity-75'
-                                }`}
-                              />
-                              <span className="truncate">{sub.label}</span>
-                            </span>
-                            {sub.badge !== undefined && (
-                              <span
-                                className={`ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold rounded-full ${
-                                  isActive
-                                    ? 'bg-[#1E1E1E] text-[#DDF32C]'
-                                    : 'bg-[#DDF32C] text-[#1E1E1E]'
-                                }`}
-                              >
-                                {sub.badge}
-                              </span>
-                            )}
-                          </>
+                          <span className="flex items-center min-w-0">
+                            <sub.icon
+                              className={`h-3.5 w-3.5 mr-2 shrink-0 ${
+                                isActive ? 'text-[#1E1E1E]' : 'opacity-75'
+                              }`}
+                            />
+                            <span className="truncate">{sub.label}</span>
+                          </span>
                         )}
                       </NavLink>
                     ))}
@@ -394,7 +324,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             );
           })}
 
-          {!isEmployee && (
+          {!isEmployee && panelMode === 'uyol' && (
             <div className="pt-1">
               <NavLink
                 to="/settings"

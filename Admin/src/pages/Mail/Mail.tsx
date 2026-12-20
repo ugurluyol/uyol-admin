@@ -578,11 +578,21 @@ export const Mail: React.FC = () => {
       <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden flex flex-col lg:flex-row h-[calc(100vh-195px)] min-h-[560px]">
         {/* Pane 1: Folders Rail */}
         <aside className="w-full lg:w-56 xl:w-60 border-b lg:border-b-0 lg:border-r border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col shrink-0">
-          <div className="p-3 hidden lg:block">
+          <div className="p-3 hidden lg:block space-y-2">
             <Button className="w-full py-2.5" onClick={openComposeNew}>
               <PenSquare className="h-4 w-4 mr-2" />
               Yeni Məktub
             </Button>
+            {isSuperAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => navigate('/mail/accounts')}
+              >
+                Mail Hesabları
+              </Button>
+            )}
           </div>
 
           <nav className="flex lg:flex-col gap-1 px-2.5 py-2 overflow-x-auto lg:overflow-y-auto flex-1">

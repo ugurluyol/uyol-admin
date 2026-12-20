@@ -366,6 +366,12 @@ def ensure_tasks_schema() -> None:
                     expires_at TIMESTAMPTZ NOT NULL,
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
+
+                CREATE TABLE IF NOT EXISTS support_agent_assignments (
+                    employee_id BIGINT PRIMARY KEY,
+                    assigned_by BIGINT NOT NULL,
+                    assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
                 """
             )
 

@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './context/AuthContext';
+import { PanelModeProvider } from './context/PanelModeContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './components/ui/Toast';
 import { ProtectedRoute } from './routes/ProtectedRoute';
@@ -36,6 +37,7 @@ const Regions = lazy(() => import('./pages/Regions/Regions'));
 const LandingAnalytics = lazy(() => import('./pages/LandingAnalytics/LandingAnalytics'));
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
 const SupportChat = lazy(() => import('./pages/Support/SupportChat'));
+const ErpWorkspace = lazy(() => import('./pages/ERP/ErpWorkspace'));
 
 const PageFallback = () => (
   <div className="space-y-4">
@@ -67,6 +69,7 @@ export const App: React.FC = () => {
         <ToastProvider>
           <AuthProvider>
             <BrowserRouter>
+              <PanelModeProvider>
               <Routes>
                 {/* Public Authentication Route */}
                 <Route path="/login" element={<Login />} />
@@ -183,6 +186,15 @@ export const App: React.FC = () => {
                     <Route path="/mail" element={<Mail />} />
                     <Route path="/mail/accounts" element={<MailAccounts />} />
                     <Route path="/settings" element={<Settings />} />
+                    <Route path="/erp" element={<Navigate to="/erp/overview" replace />} />
+                    <Route
+                      path="/erp/*"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <ErpWorkspace />
+                        </Suspense>
+                      }
+                    />
                   </Route>
                 </Route>
 
@@ -190,6 +202,7 @@ export const App: React.FC = () => {
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
+              </PanelModeProvider>
             </BrowserRouter>
           </AuthProvider>
         </ToastProvider>

@@ -1,19 +1,70 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Bell, User, Mail, Headset } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Menu,
+  Bell,
+  User,
+  Mail,
+  Headset,
+  CheckSquare,
+  ArrowLeftRight,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { usePanelMode } from '../../context/PanelModeContext';
+import { mailApi } from '../../api/mail.api';
+import { supportApi } from '../../api/support.api';
+import { tasksApi } from '../../api/tasks.api';
 
 interface HeaderProps {
   onMenuClick: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
-  const { user } = useAuth();
+  const { user, isSuperAdmin, mailSession, mailEmail } = useAuth();
+  const { panelMode, setPanelMode } = usePanelMode();
   const location = useLocation();
   const navigate = useNavigate();
 
+  const { data: mailFoldersData } = useQuery({
+    queryKey: ['mail-folders', mailEmail],
+    queryFn: () => mailApi.getFolders(),
+    enabled: Boolean(mailSession),
+    refetchInterval: 60000,
+    retry: false,
+  });
+
+  const inboxUnread =
+    mailFoldersData?.folders?.find((f) => f.type === 'inbox')?.unread ?? 0;
+
+  // Check if current user is allowed to see Live Support (SuperAdmin or assigned by SuperAdmin)
+  const { data: supportAccess } = useQuery({
+    queryKey: ['support-access-me', user?.email],
+    queryFn: () => tasksApi.getSupportAccessMe(),
+    enabled: Boolean(user),
+    staleTime: 60000,
+    retry: false,
+  });
+
+  const canSeeSupport = isSuperAdmin || Boolean(supportAccess?.canViewSupport);
+
+  const { data: supportQueueStats } = useQuery({
+    queryKey: ['admin-support-queue-stats'],
+    queryFn: () => supportApi.getQueueStats(),
+    enabled: canSeeSupport,
+    refetchInterval: 30000,
+    retry: false,
+  });
+
+  const supportWaitingCount = supportQueueStats?.waitingCount ?? 0;
+
   const getPageTitle = () => {
     const path = location.pathname;
+    if (path.startsWith('/erp/tenants')) return 'ERP — Tenantlar və DNS';
+    if (path.startsWith('/erp/users')) return 'ERP — İstifadəçilər';
+    if (path.startsWith('/erp/email')) return 'ERP — E-poçt';
+    if (path.startsWith('/erp/audit')) return 'ERP — Audit və Dəstək';
+    if (path.startsWith('/erp')) return 'ERP — Ümumi baxış';
     if (path === '/dashboard') return 'Dashboard';
     if (path === '/admin/regions') return 'Regionlar';
     if (path === '/admin/landing-analytics') return 'Landing Analitikası';
@@ -22,8 +73,8 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     if (path.startsWith('/tasks/calendar')) return 'Tapşırıqlar — Təqvim';
     if (path.startsWith('/tasks/list')) return 'Tapşırıqlar — Siyahı';
     if (path.startsWith('/tasks')) return 'Tapşırıqlar — Panom';
-    if (path === '/mail') return 'Poçt (Mail)';
-    if (path === '/mail/accounts') return 'Poçt Hesabları';
+    if (path === '/mail') return 'E-mail';
+    if (path === '/mail/accounts') return 'E-mail Hesabları';
     if (path.startsWith('/support')) return 'Canlı Dəstək';
     if (path.startsWith('/ocm/bookings')) return 'Gedişlər (U-Yol)';
     if (path.startsWith('/ocm/packages')) return 'Bağlamalar (U-Send)';
@@ -44,7 +95,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     if (path.startsWith('/notifications')) return 'Bildirişlər';
     if (path.startsWith('/chat-templates')) return 'Çat Şablonları';
     if (path === '/settings') return 'Ayarlar';
-    return 'Admin Panel';
+    return panelMode === 'erp' ? 'ERP Admin Panel' : 'Admin Panel';
   };
 
   const displayName =
@@ -52,45 +103,119 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     user?.email ||
     'Administrator';
 
+  const isTasksActive = location.pathname.startsWith('/tasks');
+  const isMailActive = location.pathname.startsWith('/mail');
+  const isSupportActive = location.pathname.startsWith('/support');
+
+  const handleTogglePanel = () => {
+    if (panelMode === 'uyol') {
+      setPanelMode('erp');
+      navigate('/erp/overview');
+    } else {
+      setPanelMode('uyol');
+      navigate('/dashboard');
+    }
+  };
+
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between px-6 h-16 bg-[#FCFCFC]/95 dark:bg-[#1E1E1E]/95 backdrop-blur-md border-b border-[#E6E6E6] dark:border-[#333333]">
-      {/* Left side: Hamburger button + Page Title */}
-      <div className="flex items-center space-x-3.5">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-3 px-4 sm:px-6 h-16 bg-[#FCFCFC]/95 dark:bg-[#1E1E1E]/95 backdrop-blur-md border-b border-[#E6E6E6] dark:border-[#333333]">
+      {/* Left side: Hamburger + Page Title */}
+      <div className="flex items-center space-x-3 min-w-0">
         <button
           type="button"
           onClick={onMenuClick}
           aria-label="Menyunu açın"
-          className="lg:hidden p-2 rounded-[10px] text-[#3A3A3A] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A] dark:text-[#CCCCCC] focus:outline-none"
+          className="lg:hidden p-2 rounded-[10px] text-[#3A3A3A] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A] dark:text-[#CCCCCC] focus:outline-none shrink-0"
         >
           <Menu className="h-5 w-5" />
         </button>
-        <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-[#333333] dark:text-[#F2F2F2]">
+        <h1 className="text-base sm:text-lg font-semibold tracking-tight text-[#333333] dark:text-[#F2F2F2] truncate">
           {getPageTitle()}
         </h1>
       </div>
 
-      {/* Right side: Support + Mail + Bell icon + Profile card */}
-      <div className="flex items-center space-x-2">
+      {/* Right side: Shared Topbar Navigation (identical across UYOL & ERP panels) */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* SuperAdmin-only ERP <-> UYOL Panel Switcher */}
+        {isSuperAdmin && (
+          <button
+            type="button"
+            onClick={handleTogglePanel}
+            title={panelMode === 'uyol' ? 'ERP Admin Panelinə keçin' : 'UYOL Admin Panelinə qayıdın'}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-semibold bg-[#1E1E1E] hover:bg-[#333333] text-[#DDF32C] dark:bg-[#DDF32C] dark:hover:bg-[#CEE420] dark:text-[#1E1E1E] transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C]"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{panelMode === 'uyol' ? 'ERP' : 'UYOL'}</span>
+          </button>
+        )}
+
+        {/* Tapşırıqlar (Icon + Label) */}
         <button
           type="button"
-          onClick={() => navigate('/support')}
-          title="Canlı Dəstək"
-          aria-label="Canlı Dəstək"
-          className="relative p-2 rounded-[10px] text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A] transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C]"
+          onClick={() => navigate('/tasks/board')}
+          className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C] ${
+            isTasksActive
+              ? 'bg-[#DDF32C] text-[#1E1E1E]'
+              : 'text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A]'
+          }`}
         >
-          <Headset className="h-5 w-5" aria-hidden="true" />
+          <CheckSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">Tapşırıqlar</span>
         </button>
 
+        {/* E-mail (Icon + Label + Unread Badge) */}
         <button
           type="button"
           onClick={() => navigate('/mail')}
-          title="U YOL Poçt"
-          aria-label="Poçt"
-          className="relative p-2 rounded-[10px] text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A] transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C]"
+          className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C] ${
+            isMailActive
+              ? 'bg-[#DDF32C] text-[#1E1E1E]'
+              : 'text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A]'
+          }`}
         >
-          <Mail className="h-5 w-5" />
+          <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">E-mail</span>
+          {inboxUnread > 0 && (
+            <span
+              className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full leading-none ${
+                isMailActive
+                  ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                  : 'bg-[#DDF32C] text-[#1E1E1E]'
+              }`}
+            >
+              {inboxUnread}
+            </span>
+          )}
         </button>
 
+        {/* Canlı Dəstək (Icon + Label + Waiting Badge — SuperAdmin or Assigned Support Agents ONLY) */}
+        {canSeeSupport && (
+          <button
+            type="button"
+            onClick={() => navigate('/support')}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C] ${
+              isSupportActive
+                ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                : 'text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A]'
+            }`}
+          >
+            <Headset className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Canlı Dəstək</span>
+            {supportWaitingCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full leading-none ${
+                  isSupportActive
+                    ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                    : 'bg-[#DDF32C] text-[#1E1E1E]'
+                }`}
+              >
+                {supportWaitingCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Notifications */}
         <button
           type="button"
           onClick={() => navigate('/notifications')}
@@ -98,17 +223,18 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
           aria-label="Bildirişlər"
           className="relative p-2 rounded-[10px] text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A] transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C]"
         >
-          <Bell className="h-5 w-5" />
-          <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-[#DDF32C] ring-2 ring-[#1E1E1E]" />
+          <Bell className="h-4.5 w-4.5" />
+          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#DDF32C] ring-2 ring-[#1E1E1E]" />
         </button>
 
-        <div className="h-6 w-px bg-[#E6E6E6] dark:bg-[#333333] mx-1" />
+        <div className="h-6 w-px bg-[#E6E6E6] dark:bg-[#333333] mx-0.5" />
 
+        {/* Profile indicator */}
         <button
           type="button"
           onClick={() => navigate('/settings')}
           title="Profil və şəkil tənzimləmələri"
-          className="flex items-center space-x-2.5 p-1 pr-2.5 rounded-[10px] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A] transition-colors focus:outline-none"
+          className="flex items-center space-x-2 p-1 pr-2 rounded-[10px] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A] transition-colors focus:outline-none"
         >
           <div className="h-8 w-8 rounded-[8px] overflow-hidden bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center font-semibold text-xs shrink-0">
             {user?.profilePictureUrl || user?.profilePicture ? (
@@ -121,7 +247,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
               <User className="h-4 w-4" />
             )}
           </div>
-          <span className="hidden md:inline-block text-sm font-medium text-[#333333] dark:text-[#F2F2F2] max-w-[180px] truncate">
+          <span className="hidden xl:inline-block text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] max-w-[140px] truncate">
             {displayName}
           </span>
         </button>

@@ -289,6 +289,25 @@ export interface WhatsAppLogItem {
   createdAt: string;
 }
 
+export interface SupportAccessMe {
+  employeeId: number;
+  isSuperAdmin: boolean;
+  isAssignedAgent: boolean;
+  canViewSupport: boolean;
+  canServeSupport: boolean;
+}
+
+export interface SupportAgentCandidate {
+  id: number;
+  uid: string;
+  fullName: string;
+  email: string;
+  roles: string[];
+  taskRole: TaskRole;
+  isAssigned: boolean;
+  assignedAt?: string | null;
+}
+
 export const tasksApi = {
   getMe: async (): Promise<TaskMeResponse> => (await tasksClient.get('/me')).data,
   getTeam: async (): Promise<TeamMember[]> => (await tasksClient.get('/team')).data.items,
@@ -409,4 +428,18 @@ export const tasksApi = {
 
   getWhatsAppLogs: async (filterType: 'all' | 'failed' | 'unrecognized' | 'inbound' | 'outbound' = 'all'): Promise<WhatsAppLogItem[]> =>
     (await tasksClient.get('/whatsapp/logs', { params: { filterType, limit: 80 } })).data.items,
+
+  getSupportAccessMe: async (): Promise<SupportAccessMe> =>
+    (await tasksClient.get('/support-agents/me')).data,
+
+  listSupportAgents: async (): Promise<SupportAgentCandidate[]> =>
+    (await tasksClient.get('/support-agents')).data.items,
+
+  assignSupportAgent: async (employeeId: number): Promise<void> => {
+    await tasksClient.post(`/support-agents/${employeeId}`);
+  },
+
+  removeSupportAgent: async (employeeId: number): Promise<void> => {
+    await tasksClient.delete(`/support-agents/${employeeId}`);
+  },
 };

@@ -1686,4 +1686,101 @@ def create_tasks_router(get_current_admin_dep) -> APIRouter:
                     })
                 return {"items": items}
 
+    # -----------------------------------------------------------------------
+    # 8. Live Support Agent Access Control (SuperAdmin assigns who serves)
+    # -----------------------------------------------------------------------
+
+    @router.get("/tasks-api/support-agents/me")
+    async def get_my_support_access(profile=Depends(get_current_admin_dep)):
+        actor = _resolve_actor(profile)
+        is_super = actor["taskRole"] == "admin"
+        is_assigned = False
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM support_agent_assignments WHERE employee_id = %s",
+                    (actor["id"],),
+                )
+                is_assigned = cur.fetchone() is not None
+        return {
+            "employeeId": actor["id"],
+            "isSuperAdmin": is_super,
+            "isAssignedAgent": is_assigned and not is_super,
+            "canViewSupport": is_super or is_assigned,
+            "canServeSupport": is_assigned and not is_super,
+        }
+
+    @router.get("/tasks-api/support-agents")
+    async def list_support_agents(profile=Depends(get_current_admin_dep)):
+        actor = _resolve_actor(profile)
+        if actor["taskRole"] != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Canlı Dəstək operatorlarının siyahısı yalnız Super Admin üçün əlçatandır",
+            )
+        team = get_team_directory()
+        with get_conn() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute("SELECT employee_id, assigned_by, assigned_at FROM support_agent_assignments")
+                assigned_map = {int(r["employee_id"]): r for r in cur.fetchall()}
+
+        items = []
+        for m in team:
+            # SuperAdmins monitor & view reports; non-superadmin team accounts can be assigned as agents
+            if m["taskRole"] == "admin":
+                continue
+            a = assigned_map.get(m["id"])
+            items.append({
+                "id": m["id"],
+                "uid": m["uid"],
+                "fullName": m["fullName"],
+                "email": m["email"],
+                "roles": m["roles"],
+                "taskRole": m["taskRole"],
+                "isAssigned": a is not None,
+                "assignedAt": a["assigned_at"].isoformat() if a and a.get("assigned_at") else None,
+            })
+        return {"items": items}
+
+    @router.post("/tasks-api/support-agents/{employee_id}")
+    async def assign_support_agent(employee_id: int, profile=Depends(get_current_admin_dep)):
+        actor = _resolve_actor(profile)
+        if actor["taskRole"] != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Canlı Dəstək operatoru təyin etmək yalnız Super Admin icazəsindədir",
+            )
+        target = get_employee_by_id(employee_id)
+        if not target:
+            raise HTTPException(status_code=404, detail="Əməkdaş tapılmadı")
+        if target["taskRole"] == "admin":
+            raise HTTPException(
+                status_code=400,
+                detail="Super Admin hesabı operator kimi deyil, izləmə və hesabat rejimində işləyir",
+            )
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO support_agent_assignments (employee_id, assigned_by, assigned_at)
+                    VALUES (%s, %s, NOW())
+                    ON CONFLICT (employee_id) DO UPDATE SET assigned_by = EXCLUDED.assigned_by, assigned_at = NOW()
+                    """,
+                    (employee_id, actor["id"]),
+                )
+        return {"ok": True, "employeeId": employee_id, "isAssigned": True}
+
+    @router.delete("/tasks-api/support-agents/{employee_id}")
+    async def remove_support_agent(employee_id: int, profile=Depends(get_current_admin_dep)):
+        actor = _resolve_actor(profile)
+        if actor["taskRole"] != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Canlı Dəstək icazəsini ləğv etmək yalnız Super Admin icazəsindədir",
+            )
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM support_agent_assignments WHERE employee_id = %s", (employee_id,))
+        return {"ok": True, "employeeId": employee_id, "isAssigned": False}
+
     return router
