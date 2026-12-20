@@ -59,7 +59,7 @@ const TRAFFIC_COLORS: Record<string, string> = {
   unknown: '#94a3b8',
 };
 
-const PALETTE = ['#7c3aed', '#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#06b6d4', '#64748b'];
+const PALETTE = ['#1E1E1E', '#9EB316', '#10b981', '#0284c7', '#f59e0b', '#ef4444', '#666666'];
 
 const COUNTRY_NAMES: Record<string, string> = {
   AZ: 'Azərbaycan',
@@ -446,7 +446,7 @@ export const LandingAnalytics: React.FC = () => {
               <XAxis type="number" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
               <YAxis dataKey="label" type="category" width={135} stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
-              <Bar dataKey="value" name="Baxış" fill="#7c3aed" radius={[0, 4, 4, 0]} barSize={18} />
+              <Bar dataKey="value" name="Baxış" fill="#333333" radius={[0, 4, 4, 0]} barSize={18} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>

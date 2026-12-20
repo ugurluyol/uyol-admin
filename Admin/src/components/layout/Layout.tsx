@@ -9,7 +9,7 @@ export const Layout: React.FC = () => {
   const isWidePage = location.pathname === '/mail' || location.pathname.startsWith('/support');
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
+    <div className="flex h-screen overflow-hidden bg-[#F2F2F7] dark:bg-[#1E1E1E] transition-colors duration-200">
       {/* Sidebar Navigation */}
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 

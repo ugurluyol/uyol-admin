@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { mailApi } from '../../api/mail.api';
 import { supportApi } from '../../api/support.api';
+import BrandLogo from '../ui/BrandLogo';
 import {
   LayoutDashboard,
   Users,
@@ -109,7 +110,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     ? 'ADMIN'
     : user?.roles?.[0] || 'ADMIN';
 
-  // Navigation Groups Configuration
   const groups: NavGroup[] = isEmployee
     ? [
         {
@@ -139,13 +139,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               icon: Headset,
               badge: supportWaitingCount > 0 ? supportWaitingCount : undefined,
             },
-            { to: '/employee/leads', label: 'My Leads', icon: UserPlus },
-            { to: '/rules', label: 'Trip Rules', icon: ShieldAlert },
+            { to: '/employee/leads', label: 'Müştəri müraciətləri', icon: UserPlus },
+            { to: '/rules', label: 'Gediş Qaydaları', icon: ShieldAlert },
           ],
         },
       ]
     : [
-        // 1. Analitika (First as requested)
         {
           id: 'analytics',
           label: 'Analitika',
@@ -158,7 +157,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             { to: '/reports', label: 'Həftəlik Hesabatlar', icon: FileText },
           ],
         },
-        // 2. Tapşırıqlar (Second as requested)
         {
           id: 'tasks',
           label: 'Tapşırıqlar',
@@ -171,7 +169,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             { to: '/tasks/settings', label: 'Ayarlar', icon: SlidersHorizontal },
           ],
         },
-        // 3. Əlaqə və Poçt (Right under Tapşırıqlar)
         {
           id: 'communication',
           label: 'Əlaqə və Poçt',
@@ -179,7 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           items: [
             {
               to: '/support',
-              label: 'Canlı Dəstək (Support)',
+              label: 'Canlı Dəstək',
               icon: Headset,
               badge: supportWaitingCount > 0 ? supportWaitingCount : undefined,
             },
@@ -194,22 +191,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               ? [{ to: '/mail/accounts', label: 'Mail Hesabları', icon: MailPlus }]
               : []),
             { to: '/notifications', label: 'Bildirişlər', icon: Bell },
-            { to: '/chat-templates', label: 'Chat Templates', icon: MessageSquare },
+            { to: '/chat-templates', label: 'Çat Şablonları', icon: MessageSquare },
           ],
         },
-        // 4. Sifarişlər və Gedişlər (OCM)
         {
           id: 'ocm',
           label: 'Gediş və Bağlamalar',
           icon: Car,
           items: [
-            { to: '/ocm/bookings', label: 'Bookings (Gedişlər)', icon: Car },
-            { to: '/ocm/packages', label: 'Packages (Bağlamalar)', icon: Package },
-            { to: '/ocm/package-pricing', label: 'Package Pricing', icon: Calculator },
-            { to: '/ocm/customers', label: 'Customer 360°', icon: UserCheck },
+            { to: '/ocm/bookings', label: 'Gedişlər (U-Yol)', icon: Car },
+            { to: '/ocm/packages', label: 'Bağlamalar (U-Send)', icon: Package },
+            { to: '/ocm/package-pricing', label: 'Bağlama Tarifləri', icon: Calculator },
+            { to: '/ocm/customers', label: 'Müştəri 360°', icon: UserCheck },
           ],
         },
-        // 5. İstifadəçilər
         {
           id: 'users-drivers',
           label: 'İstifadəçilər',
@@ -222,22 +217,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             { to: '/potential-customers', label: 'Potensial Müştərilər', icon: UserPlus },
           ],
         },
-        // 6. Xidmət və Qaydalar
         {
           id: 'services',
           label: 'Xidmət və Qaydalar',
           icon: ShieldAlert,
           items: [
-            { to: '/promocodes', label: 'Promocodes', icon: Ticket },
-            { to: '/rules', label: 'Trip Rules', icon: ShieldAlert },
-            { to: '/advantages', label: 'Comfort Advantages', icon: Tags },
-            { to: '/reviews', label: 'Reviews', icon: Star },
-            { to: '/complaints', label: 'Complaints (Şikayətlər)', icon: AlertTriangle },
+            { to: '/promocodes', label: 'Promokodlar', icon: Ticket },
+            { to: '/rules', label: 'Gediş Qaydaları', icon: ShieldAlert },
+            { to: '/advantages', label: 'Komfort Üstünlükləri', icon: Tags },
+            { to: '/reviews', label: 'Rəylər', icon: Star },
+            { to: '/complaints', label: 'Şikayətlər', icon: AlertTriangle },
           ],
         },
       ];
 
-  // Initialize open groups based on current URL path
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     const curPath = location.pathname;
@@ -245,7 +238,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       const hasMatch = g.items.some((item) =>
         item.end ? curPath === item.to : curPath.startsWith(item.to)
       );
-      // Keep Analytics and Tasks open by default, or if any route in the group is active
       initial[g.id] = hasMatch || g.id === 'analytics' || g.id === 'tasks';
     });
     return initial;
@@ -258,44 +250,42 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     }));
   };
 
-  const isGroupActive = (group: NavGroup) => {
-    return group.items.some((item) =>
+  const isGroupActive = (group: NavGroup) =>
+    group.items.some((item) =>
       item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
     );
-  };
 
   return (
     <>
-      {/* Mobile overlay backdrop */}
       {isOpen && (
         <div
           onClick={onClose}
-          className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm lg:hidden transition-opacity duration-200"
+          className="fixed inset-0 z-40 bg-[#1E1E1E]/55 backdrop-blur-xs lg:hidden transition-opacity duration-200"
         />
       )}
 
-      {/* Sidebar container */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex flex-col w-64 bg-white dark:bg-slate-900 border-r border-slate-200/60 dark:border-slate-800/80 transform lg:translate-x-0 lg:static transition-transform duration-200 ease-in-out ${
+        className={`fixed inset-y-0 left-0 z-40 flex flex-col w-64 bg-[#FCFCFC] dark:bg-[#1E1E1E] border-r border-[#E6E6E6] dark:border-[#333333] transform lg:translate-x-0 lg:static transition-transform duration-200 ease-in-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Header/Logo */}
-        <div className="flex items-center justify-between px-6 h-16 border-b border-slate-150 dark:border-slate-800">
-          <div className="flex items-center space-x-2">
-            <img
-              src="/favicon.svg"
-              alt="UYOL Logo"
-              className="h-9 w-9 object-contain rounded-lg flex-shrink-0"
-            />
-            <span className="font-extrabold text-lg bg-gradient-to-r from-brand-650 to-brand-500 bg-clip-text text-transparent">
-              UYOL Admin
-            </span>
-          </div>
+        {/* Brand Book Logo Header (Dark #1E1E1E splash cap with Lime «U» + White «YOL») */}
+        <div className="flex items-center justify-between px-5 h-16 bg-[#1E1E1E] border-b border-[#333333]">
+          <button
+            type="button"
+            onClick={() => {
+              navigate('/dashboard');
+              onClose();
+            }}
+            className="focus:outline-none"
+          >
+            <BrandLogo variant="dark" size="md" showBadge={false} subtitle="Admin Panel" />
+          </button>
+          <span className="h-1.5 w-6 rounded-full bg-[#DDF32C]" aria-hidden="true" />
         </div>
 
         {/* User profile snippet */}
-        <div className="p-4 border-b border-slate-100 dark:border-slate-850">
+        <div className="p-3.5 border-b border-[#E6E6E6] dark:border-[#333333]">
           <button
             type="button"
             onClick={() => {
@@ -303,9 +293,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               onClose();
             }}
             title="Profil və şəkil tənzimləmələri"
-            className="w-full text-left flex items-center space-x-3 p-2 bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-850 rounded-xl transition-colors"
+            className="w-full text-left flex items-center space-x-3 p-2 bg-[#F2F2F2] hover:bg-[#E6E6E6] dark:bg-[#262626] dark:hover:bg-[#333333] rounded-[10px] transition-colors"
           >
-            <div className="h-9 w-9 rounded-full overflow-hidden bg-brand-100 text-brand-600 dark:bg-brand-950 dark:text-brand-400 flex items-center justify-center font-bold text-sm shrink-0">
+            <div className="h-9 w-9 rounded-[8px] overflow-hidden bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center font-semibold text-sm shrink-0">
               {user?.profilePictureUrl || user?.profilePicture ? (
                 <img
                   src={user.profilePictureUrl || user.profilePicture}
@@ -317,18 +307,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               )}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold truncate text-slate-800 dark:text-slate-200">
+              <p className="text-sm font-semibold truncate text-[#333333] dark:text-[#F2F2F2]">
                 {displayName}
               </p>
-              <p className="text-xs truncate text-slate-400">{displayRole}</p>
+              <p className="text-[11px] truncate text-[#666666] dark:text-[#8C8C8C]">{displayRole}</p>
             </div>
           </button>
         </div>
 
         {/* Navigation list */}
-        <nav className="flex-1 px-3 py-3 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 px-3 py-3 space-y-1.5 overflow-y-auto support-scroller">
           {groups.map((group) => {
-            const isOpen = Boolean(openGroups[group.id]);
+            const groupIsOpen = Boolean(openGroups[group.id]);
             const active = isGroupActive(group);
 
             return (
@@ -336,25 +326,29 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.id)}
-                  className={`flex items-center justify-between w-full px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-150 ${
+                  className={`flex items-center justify-between w-full px-3 py-2 rounded-[10px] text-xs font-semibold tracking-wide transition-all duration-150 ${
                     active
-                      ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-400'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850'
+                      ? 'bg-[#F2F2F2] text-[#1E1E1E] dark:bg-[#262626] dark:text-[#DDF32C]'
+                      : 'text-[#3A3A3A] dark:text-[#B5B5B5] hover:bg-[#F2F2F2] dark:hover:bg-[#262626]'
                   }`}
                 >
                   <span className="flex items-center">
-                    <group.icon className="h-4 w-4 mr-2.5 text-brand-600 dark:text-brand-400" />
+                    <group.icon
+                      className={`h-4 w-4 mr-2.5 ${
+                        active ? 'text-[#1E1E1E] dark:text-[#DDF32C]' : 'text-[#666666] dark:text-[#8C8C8C]'
+                      }`}
+                    />
                     <span>{group.label}</span>
                   </span>
-                  {isOpen ? (
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                  {groupIsOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5 text-[#8C8C8C]" />
                   ) : (
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                    <ChevronRight className="h-3.5 w-3.5 text-[#8C8C8C]" />
                   )}
                 </button>
 
-                {isOpen && (
-                  <div className="mt-1 ml-3 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-0.5">
+                {groupIsOpen && (
+                  <div className="mt-1 ml-3 pl-2.5 border-l border-[#E6E6E6] dark:border-[#333333] space-y-0.5">
                     {group.items.map((sub) => (
                       <NavLink
                         key={sub.to}
@@ -362,21 +356,35 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                         end={sub.end}
                         onClick={onClose}
                         className={({ isActive }) =>
-                          `flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                          `flex items-center justify-between px-3 py-2 rounded-[10px] text-xs transition-colors ${
                             isActive
-                              ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300 font-semibold'
-                              : 'text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850 hover:text-slate-800 dark:hover:text-slate-200'
+                              ? 'bg-[#DDF32C] text-[#1E1E1E] font-semibold'
+                              : 'text-[#3A3A3A] dark:text-[#B5B5B5] font-normal hover:bg-[#F2F2F2] dark:hover:bg-[#262626] hover:text-[#1E1E1E] dark:hover:text-[#F2F2F2]'
                           }`
                         }
                       >
-                        <span className="flex items-center min-w-0">
-                          <sub.icon className="h-3.5 w-3.5 mr-2 shrink-0 opacity-75" />
-                          <span className="truncate">{sub.label}</span>
-                        </span>
-                        {sub.badge !== undefined && (
-                          <span className="ml-1.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-brand-600 text-white">
-                            {sub.badge}
-                          </span>
+                        {({ isActive }) => (
+                          <>
+                            <span className="flex items-center min-w-0">
+                              <sub.icon
+                                className={`h-3.5 w-3.5 mr-2 shrink-0 ${
+                                  isActive ? 'text-[#1E1E1E]' : 'opacity-75'
+                                }`}
+                              />
+                              <span className="truncate">{sub.label}</span>
+                            </span>
+                            {sub.badge !== undefined && (
+                              <span
+                                className={`ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold rounded-full ${
+                                  isActive
+                                    ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                                    : 'bg-[#DDF32C] text-[#1E1E1E]'
+                                }`}
+                              >
+                                {sub.badge}
+                              </span>
+                            )}
+                          </>
                         )}
                       </NavLink>
                     ))}
@@ -386,56 +394,55 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             );
           })}
 
-          {/* Settings as standalone bottom item for non-employees */}
           {!isEmployee && (
             <div className="pt-1">
               <NavLink
                 to="/settings"
                 onClick={onClose}
                 className={({ isActive }) =>
-                  `flex items-center px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-150 ${
+                  `flex items-center px-3 py-2 rounded-[10px] text-xs font-semibold transition-all duration-150 ${
                     isActive
-                      ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-400'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850'
+                      ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                      : 'text-[#3A3A3A] dark:text-[#B5B5B5] hover:bg-[#F2F2F2] dark:hover:bg-[#262626]'
                   }`
                 }
               >
-                <Settings className="h-4 w-4 mr-2.5 text-brand-600 dark:text-brand-400" />
-                <span>Settings</span>
+                <Settings className="h-4 w-4 mr-2.5" />
+                <span>Ayarlar</span>
               </NavLink>
             </div>
           )}
         </nav>
 
         {/* Sidebar Footer Controls */}
-        <div className="p-4 border-t border-slate-100 dark:border-slate-850 space-y-2">
-          {/* Theme toggler */}
+        <div className="p-3.5 border-t border-[#E6E6E6] dark:border-[#333333] space-y-1.5">
           <button
+            type="button"
             onClick={toggleTheme}
-            className="flex items-center justify-between w-full px-4 py-2 text-sm font-medium rounded-xl text-slate-550 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850 transition-all duration-150"
+            className="flex items-center justify-between w-full px-3.5 py-2 text-xs font-medium rounded-[10px] text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#262626] transition-all duration-150"
           >
             <span className="flex items-center">
               {theme === 'dark' ? (
                 <>
-                  <Sun className="h-5 w-5 mr-3 text-amber-500" />
-                  Light Mode
+                  <Sun className="h-4 w-4 mr-2.5 text-[#DDF32C]" />
+                  Açıq rejim
                 </>
               ) : (
                 <>
-                  <Moon className="h-5 w-5 mr-3 text-indigo-500" />
-                  Dark Mode
+                  <Moon className="h-4 w-4 mr-2.5 text-[#333333]" />
+                  Tünd rejim
                 </>
               )}
             </span>
           </button>
 
-          {/* Logout */}
           <button
+            type="button"
             onClick={handleLogout}
-            className="flex items-center w-full px-4 py-2 text-sm font-medium rounded-xl text-red-650 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all duration-150"
+            className="flex items-center w-full px-3.5 py-2 text-xs font-medium rounded-[10px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all duration-150"
           >
-            <LogOut className="h-5 w-5 mr-3 text-red-500" />
-            Logout
+            <LogOut className="h-4 w-4 mr-2.5" />
+            Çıxış
           </button>
         </div>
       </aside>

@@ -115,7 +115,7 @@ export const DashboardTimeCharts: React.FC<Props> = ({ params, refreshTick }) =>
             <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
             <Tooltip contentStyle={TOOLTIP_STYLE} />
             <Legend iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
-            <Bar dataKey="users" name="İstifadəçi" stackId="a" fill="#7c3aed" radius={[0, 0, 0, 0]} />
+            <Bar dataKey="users" name="İstifadəçi" stackId="a" fill="#1E1E1E" radius={[0, 0, 0, 0]} />
             <Bar dataKey="drivers" name="Sürücü" stackId="a" fill="#10b981" />
             <Bar dataKey="entrepreneurs" name="Sahibkar" stackId="a" fill="#f59e0b" radius={[4, 4, 0, 0]} />
           </BarChart>
@@ -186,8 +186,8 @@ export const DashboardTimeCharts: React.FC<Props> = ({ params, refreshTick }) =>
           <AreaChart data={paxQ.data?.points || []} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
             <defs>
               <linearGradient id="paxGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#7c3aed" stopOpacity={0.35} />
-                <stop offset="95%" stopColor="#7c3aed" stopOpacity={0} />
+                <stop offset="5%" stopColor="#9EB316" stopOpacity={0.35} />
+                <stop offset="95%" stopColor="#9EB316" stopOpacity={0} />
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#cbd5e1" strokeOpacity={0.35} />
@@ -195,7 +195,7 @@ export const DashboardTimeCharts: React.FC<Props> = ({ params, refreshTick }) =>
             <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
             <Tooltip contentStyle={TOOLTIP_STYLE} />
             <Legend iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
-            <Area type="monotone" dataKey="carried" name="Daşınmış sərnişin" stroke="#7c3aed" strokeWidth={2.5} fill="url(#paxGrad)" />
+            <Area type="monotone" dataKey="carried" name="Daşınmış sərnişin" stroke="#9EB316" strokeWidth={2.5} fill="url(#paxGrad)" />
             <Line type="monotone" dataKey="booked" name="Ümumi bron" stroke="#0ea5e9" strokeWidth={2} strokeDasharray="4 4" dot={false} />
           </AreaChart>
         </ResponsiveContainer>
@@ -245,7 +245,7 @@ export const DashboardTimeCharts: React.FC<Props> = ({ params, refreshTick }) =>
             <Tooltip contentStyle={TOOLTIP_STYLE} />
             <Legend iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
             <Bar yAxisId="left" dataKey="affected" name="Ləğvdən təsirlənən" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-            <Bar yAxisId="left" dataKey="reassigned" name="Yeni sürücü tapılan" fill="#7c3aed" radius={[4, 4, 0, 0]} />
+            <Bar yAxisId="left" dataKey="reassigned" name="Yeni sürücü tapılan" fill="#1E1E1E" radius={[4, 4, 0, 0]} />
             <Line yAxisId="right" type="monotone" dataKey="successRate" name="Tapılma uğuru (%)" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3 }} />
           </ComposedChart>
         </ResponsiveContainer>
@@ -290,11 +290,11 @@ export const DashboardTimeCharts: React.FC<Props> = ({ params, refreshTick }) =>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#cbd5e1" strokeOpacity={0.35} />
             <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
             <YAxis yAxisId="left" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
-            <YAxis yAxisId="right" orientation="right" stroke="#7c3aed" fontSize={11} tickLine={false} axisLine={false} unit="%" domain={[0, 100]} />
+            <YAxis yAxisId="right" orientation="right" stroke="#9EB316" fontSize={11} tickLine={false} axisLine={false} unit="%" domain={[0, 100]} />
             <Tooltip contentStyle={TOOLTIP_STYLE} />
             <Legend iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
             <Bar yAxisId="left" dataKey="activeDrivers" name="Aktiv sürücü" fill="#10b981" radius={[4, 4, 0, 0]} />
-            <Line yAxisId="right" type="monotone" dataKey="ratioPct" name="Aktivlik nisbəti (%)" stroke="#7c3aed" strokeWidth={2.5} dot={{ r: 3 }} />
+            <Line yAxisId="right" type="monotone" dataKey="ratioPct" name="Aktivlik nisbəti (%)" stroke="#9EB316" strokeWidth={2.5} dot={{ r: 3 }} />
           </ComposedChart>
         </ResponsiveContainer>
       </ChartCard>
@@ -317,7 +317,7 @@ export const DashboardTimeCharts: React.FC<Props> = ({ params, refreshTick }) =>
             <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
             <Tooltip contentStyle={TOOLTIP_STYLE} />
             <Legend iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
-            <Bar dataKey="newUsers" name="Yeni istifadəçi" stackId="nr" fill="#8b5cf6" />
+            <Bar dataKey="newUsers" name="Yeni istifadəçi" stackId="nr" fill="#333333" />
             <Bar dataKey="returningUsers" name="Təkrar istifadəçi" stackId="nr" fill="#10b981" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
@@ -336,7 +336,7 @@ export const DashboardTimeCharts: React.FC<Props> = ({ params, refreshTick }) =>
       >
         <div className="h-full flex flex-col justify-center space-y-3.5 px-1">
           {(funnelQ.data?.points || []).map((stage: any, idx: number) => {
-            const colors = ['bg-sky-500', 'bg-indigo-500', 'bg-brand-500', 'bg-purple-600', 'bg-emerald-500'];
+            const colors = ['bg-[#333333]', 'bg-[#525252]', 'bg-[#9EB316]', 'bg-[#DDF32C]', 'bg-emerald-500'];
             return (
               <div key={stage.stage} className="space-y-1">
                 <div className="flex items-center justify-between text-xs font-semibold">

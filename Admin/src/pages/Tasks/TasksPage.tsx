@@ -206,8 +206,8 @@ export const TasksPage: React.FC = () => {
               onClick={() => navigate(t.to)}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
                 activeView === t.key
-                  ? 'bg-brand-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                  : 'text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#333333]'
               }`}
             >
               <t.icon className="h-4 w-4" />

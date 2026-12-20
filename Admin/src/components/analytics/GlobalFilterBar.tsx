@@ -171,8 +171,8 @@ export const GlobalFilterBar: React.FC<GlobalFilterBarProps> = ({
               onClick={() => onChange({ preset: p.id })}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                 state.preset === p.id
-                  ? 'bg-white dark:bg-slate-800 text-brand-600 dark:text-brand-400 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-[#DDF32C] text-[#1E1E1E] font-semibold'
+                  : 'text-[#3A3A3A] dark:text-[#B5B5B5] hover:text-[#1E1E1E] dark:hover:text-white'
               }`}
             >
               {p.label}
@@ -211,8 +211,8 @@ export const GlobalFilterBar: React.FC<GlobalFilterBarProps> = ({
               onClick={() => onChange({ groupBy: g.id })}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                 state.groupBy === g.id
-                  ? 'bg-brand-600 text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-[#DDF32C] text-[#1E1E1E] font-semibold'
+                  : 'text-[#3A3A3A] dark:text-[#B5B5B5] hover:text-[#1E1E1E] dark:hover:text-white'
               }`}
             >
               {g.label}

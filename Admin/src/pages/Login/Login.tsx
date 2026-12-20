@@ -8,10 +8,11 @@ import { useToast } from '../../components/ui/Toast';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
-import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
+import BrandLogo from '../../components/ui/BrandLogo';
+import { Mail, Eye, EyeOff } from 'lucide-react';
 
 const loginSchema = z.object({
-  emailOrPhone: z.string().min(1, 'Email və ya telefon nömrəsi daxil edilməlidir'),
+  emailOrPhone: z.string().min(1, 'E-poçt və ya telefon nömrəsi daxil edilməlidir'),
   password: z.string().min(6, 'Şifrə ən azı 6 simvol olmalıdır'),
 });
 
@@ -55,37 +56,35 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 transition-colors duration-250 relative overflow-hidden">
-      {/* Decorative gradient glowing circles */}
-      <div className="absolute top-[-20%] left-[-20%] w-[60%] h-[60%] rounded-full bg-brand-500/10 blur-[120px] dark:bg-brand-500/5 pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-20%] w-[60%] h-[60%] rounded-full bg-brand-650/10 blur-[120px] dark:bg-brand-600/5 pointer-events-none" />
-
-      <div className="w-full max-w-md relative z-10">
-        {/* Brand Header */}
-        <div className="text-center mb-8">
-          <img src="/favicon.svg" alt="UYOL Logo" className="h-16 w-16 mx-auto object-contain rounded-2xl mb-4 shadow-lg shadow-brand-500/10" />
-          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50">
-            UYOL Admin
-          </h2>
-          <p className="text-sm text-slate-400 mt-1">
-            UYOL layihəsinin idarəetmə panelinə daxil olun
+    <div className="min-h-screen flex items-center justify-center bg-[#F2F2F7] dark:bg-[#1E1E1E] px-4 py-10 transition-colors duration-200">
+      <div className="w-full max-w-md space-y-4">
+        {/* Brand Book Dark Splash Header Panel (#1E1E1E + Lime «U» / White «YOL» + Lime accent bar) */}
+        <div className="bg-[#1E1E1E] border border-[#333333] rounded-2xl p-7 text-left">
+          <BrandLogo variant="dark" size="lg" showBadge={false} />
+          <div className="h-[3px] w-12 rounded-full bg-[#DDF32C] mt-4 mb-5" />
+          <h1 className="text-[28px] leading-[34px] font-normal tracking-tight text-white">
+            Xoş gəldiniz!
+          </h1>
+          <p className="text-sm text-[#B5B5B5] mt-1.5">
+            Şəhərlərarası sərnişin və bağlama daşıma platforması · Admin Panel
           </p>
         </div>
 
-        {/* Card containing login form */}
-        <Card className="p-8 border shadow-lg border-slate-200/50 dark:border-slate-800/80">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+        {/* Brand Book Card (#FCFCFC / #262626, #E6E6E6 border) */}
+        <Card className="p-7">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div className="relative">
               <Input
-                label="E-poçt (@uyol.app) və ya Telefon"
+                label="E-poçt (@uyol.app) və ya telefon"
                 type="text"
                 placeholder="admin@uyol.app və ya +994XXXXXXXXX"
                 error={errors.emailOrPhone?.message}
                 {...register('emailOrPhone')}
                 id="emailOrPhone"
+                className="pr-10"
               />
-              <span className="absolute right-3.5 top-[38px] text-slate-400">
-                <Mail className="h-4.5 w-4.5" />
+              <span className="pointer-events-none absolute right-3.5 top-[34px] text-[#8C8C8C]">
+                <Mail className="h-4 w-4" />
               </span>
             </div>
 
@@ -97,27 +96,35 @@ export const Login: React.FC = () => {
                 error={errors.password?.message}
                 {...register('password')}
                 id="password"
+                className="pr-10"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-[38px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-250 focus:outline-none"
+                aria-label={showPassword ? 'Şifrəni gizlədin' : 'Şifrəni göstərin'}
+                className="absolute right-3.5 top-[34px] text-[#8C8C8C] hover:text-[#333333] dark:hover:text-[#F2F2F2] focus:outline-none"
               >
-                {showPassword ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
 
             <Button
               type="submit"
-              className="w-full mt-4"
+              size="lg"
+              className="w-full mt-2"
               isLoading={isSubmitting}
             >
-              Daxil ol
+              Daxil olun
             </Button>
           </form>
         </Card>
+
+        <p className="text-center text-xs text-[#666666] dark:text-[#8C8C8C]">
+          U-Yol · U-Send · İdarəetmə sistemi
+        </p>
       </div>
     </div>
   );
 };
+
 export default Login;

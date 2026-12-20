@@ -29,7 +29,7 @@ import Button from '../../components/ui/Button';
 import Skeleton from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 
-const PIE_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#8b5cf6', '#ef4444', '#64748b', '#ec4899'];
+const PIE_COLORS = ['#1E1E1E', '#9EB316', '#10b981', '#0284c7', '#f59e0b', '#ef4444', '#666666'];
 
 export const TaskReportsView: React.FC = () => {
   const { toast } = useToast();
@@ -231,7 +231,7 @@ export const TaskReportsView: React.FC = () => {
                     <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                     <Tooltip />
-                    <Bar dataKey="value" name="Say" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="value" name="Say" fill="#333333" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

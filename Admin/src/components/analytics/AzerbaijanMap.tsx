@@ -42,22 +42,22 @@ function normalizeName(s: string): string {
 
 function getChoroplethColor(value: number, maxVal: number, isDark: boolean): string {
   if (value <= 0 || maxVal <= 0) {
-    return isDark ? '#1e293b' : '#f1f5f9'; // Dark slate-800 vs Light slate-100
+    return isDark ? '#2A2A2A' : '#E6E6E6';
   }
   const ratio = Math.min(1, Math.max(0, value / maxVal));
 
   if (isDark) {
-    if (ratio >= 0.7) return '#9333ea'; // vibrant purple-600
-    if (ratio >= 0.4) return '#7c3aed'; // violet-600
-    if (ratio >= 0.2) return '#6d28d9'; // violet-700
-    if (ratio >= 0.08) return '#5b21b6'; // violet-800
-    return '#4c1d95'; // violet-900
+    if (ratio >= 0.7) return '#DDF32C'; // U YOL Accent 500 Lime
+    if (ratio >= 0.4) return '#B8CC22';
+    if (ratio >= 0.2) return '#899A1B';
+    if (ratio >= 0.08) return '#5C6815';
+    return '#3B4212';
   } else {
-    if (ratio >= 0.7) return '#6d28d9'; // violet-700
-    if (ratio >= 0.4) return '#7c3aed'; // violet-600
-    if (ratio >= 0.2) return '#8b5cf6'; // violet-500
-    if (ratio >= 0.08) return '#a78bfa'; // violet-400
-    return '#c4b5fd'; // violet-300
+    if (ratio >= 0.7) return '#1E1E1E'; // U YOL Tünd
+    if (ratio >= 0.4) return '#4A5214';
+    if (ratio >= 0.2) return '#889919';
+    if (ratio >= 0.08) return '#C5DB24';
+    return '#EBF799';
   }
 }
 
@@ -255,13 +255,11 @@ export const AzerbaijanMap: React.FC<AzerbaijanMapProps> = ({
                 d={d.path}
                 fill={
                   isSelected
-                    ? isDark
-                      ? '#a855f7'
-                      : '#6d28d9'
+                    ? '#DDF32C'
                     : isHovered
                     ? isDark
-                      ? '#c084fc'
-                      : '#8b5cf6'
+                      ? '#EBF87D'
+                      : '#333333'
                     : fill
                 }
                 fillOpacity={
@@ -269,20 +267,16 @@ export const AzerbaijanMap: React.FC<AzerbaijanMapProps> = ({
                 }
                 stroke={
                   isSelected
-                    ? isDark
-                      ? '#38bdf8'
-                      : '#ffffff'
+                    ? '#1E1E1E'
                     : isHovered
-                    ? isDark
-                      ? '#67e8f9'
-                      : '#ffffff'
+                    ? '#DDF32C'
                     : val > 0
                     ? isDark
-                      ? '#0f172a'
-                      : '#ffffff'
+                      ? '#1E1E1E'
+                      : '#FCFCFC'
                     : isDark
-                    ? '#334155'
-                    : '#cbd5e1'
+                    ? '#3A3A3A'
+                    : '#CCCCCC'
                 }
                 strokeWidth={isSelected ? 2.5 : isHovered ? 2 : val > 0 ? 1 : 0.6}
                 strokeLinejoin="round"
@@ -319,36 +313,36 @@ export const AzerbaijanMap: React.FC<AzerbaijanMapProps> = ({
             // Halo color ensures high contrast against any background:
             // In dark mode: dark halo with white text
             // In light mode: white halo with dark text
-            const haloColor = isDark ? '#020617' : '#ffffff';
+            const haloColor = isDark ? '#1E1E1E' : '#FCFCFC';
             const textColor = isSel
               ? isDark
-                ? '#38bdf8'
-                : '#581c87'
+                ? '#DDF32C'
+                : '#1E1E1E'
               : isHov
               ? isDark
-                ? '#f8fafc'
-                : '#0f172a'
+                ? '#FFFFFF'
+                : '#1E1E1E'
               : isDark
-              ? '#f1f5f9'
-              : '#0f172a';
+              ? '#F2F2F2'
+              : '#333333';
 
             return (
               <g key={`lbl-${lbl.name}`} transform={`translate(${cx}, ${cy})`}>
                 {isSel && (
                   <circle
                     r="9"
-                    fill={isDark ? '#38bdf8' : '#6d28d9'}
-                    fillOpacity="0.25"
-                    stroke={isDark ? '#38bdf8' : '#ffffff'}
-                    strokeWidth="2.5"
+                    fill="#DDF32C"
+                    fillOpacity="0.35"
+                    stroke="#1E1E1E"
+                    strokeWidth="2"
                     className="animate-ping"
                   />
                 )}
                 {isSel && (
                   <circle
                     r="4.5"
-                    fill={isDark ? '#38bdf8' : '#ffffff'}
-                    stroke={isDark ? '#020617' : '#6d28d9'}
+                    fill="#DDF32C"
+                    stroke="#1E1E1E"
                     strokeWidth="2"
                   />
                 )}
@@ -444,8 +438,8 @@ export const AzerbaijanMap: React.FC<AzerbaijanMapProps> = ({
           <span>0</span>
           <div className="flex items-center gap-0.5">
             {(isDark
-              ? ['#1e293b', '#4c1d95', '#5b21b6', '#6d28d9', '#7c3aed', '#9333ea']
-              : ['#f1f5f9', '#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed', '#6d28d9']
+              ? ['#2A2A2A', '#3B4212', '#5C6815', '#899A1B', '#B8CC22', '#DDF32C']
+              : ['#E6E6E6', '#EBF799', '#C5DB24', '#889919', '#4A5214', '#1E1E1E']
             ).map((c, i) => (
               <span
                 key={i}

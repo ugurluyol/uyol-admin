@@ -617,7 +617,7 @@ export const Mail: React.FC = () => {
                       <span className="truncate">{folder.displayName}</span>
                     </span>
                     {folder.unread > 0 ? (
-                      <span className="ml-2 px-2 py-0.5 text-[11px] font-bold rounded-full bg-brand-600 text-white">
+                      <span className="ml-2 px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#DDF32C] text-[#1E1E1E]">
                         {folder.unread}
                       </span>
                     ) : folder.total > 0 ? (
@@ -701,7 +701,7 @@ export const Mail: React.FC = () => {
                     }}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
                       filterMode === mode
-                        ? 'bg-brand-600 text-white'
+                        ? 'bg-[#DDF32C] text-[#1E1E1E]'
                         : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -791,7 +791,7 @@ export const Mail: React.FC = () => {
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0">
                             {!msg.seen && (
-                              <span className="h-2 w-2 rounded-full bg-brand-600 shrink-0" />
+                              <span className="h-2 w-2 rounded-full bg-[#DDF32C] ring-1 ring-[#1E1E1E]/30 shrink-0" />
                             )}
                             <span
                               className={`text-sm truncate ${

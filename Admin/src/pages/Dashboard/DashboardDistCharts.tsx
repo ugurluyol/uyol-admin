@@ -29,7 +29,7 @@ const TOOLTIP_STYLE = {
   fontSize: '12px',
 };
 
-const PIE_COLORS = ['#10b981', '#7c3aed', '#3b82f6', '#f59e0b', '#ef4444', '#64748b'];
+const PIE_COLORS = ['#10b981', '#1E1E1E', '#9EB316', '#f59e0b', '#0284c7', '#666666'];
 
 interface Props {
   params: StatsFilterParams;
@@ -265,9 +265,9 @@ export const DashboardDistCharts: React.FC<Props> = ({ params, refreshTick }) =>
                     val === 0
                       ? 'bg-slate-100 dark:bg-slate-800/70'
                       : ratio > 0.75
-                      ? 'bg-brand-700 text-white'
+                      ? 'bg-[#1E1E1E] text-[#DDF32C]'
                       : ratio > 0.45
-                      ? 'bg-brand-500 text-white'
+                      ? 'bg-[#DDF32C] text-[#1E1E1E]'
                       : ratio > 0.2
                       ? 'bg-brand-300 text-slate-900'
                       : 'bg-brand-100 dark:bg-brand-950 text-brand-700 dark:text-brand-300';
@@ -335,7 +335,7 @@ export const DashboardDistCharts: React.FC<Props> = ({ params, refreshTick }) =>
               <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} unit=" d" />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
               <Legend iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
-              <Line type="monotone" dataKey="tripMinutes" name="Orta gediş (dəq)" stroke="#7c3aed" strokeWidth={2.5} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="tripMinutes" name="Orta gediş (dəq)" stroke="#1E1E1E" strokeWidth={2.5} dot={{ r: 3 }} />
               <Line type="monotone" dataKey="parcelMinutes" name="Bağlama çatdırılması (dəq)" stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3 }} />
             </LineChart>
           </ResponsiveContainer>
@@ -382,7 +382,7 @@ export const DashboardDistCharts: React.FC<Props> = ({ params, refreshTick }) =>
               <XAxis type="number" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
               <YAxis dataKey="label" type="category" width={145} stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
-              <Bar dataKey="trips" name="Gediş sayı" fill="#7c3aed" radius={[0, 4, 4, 0]} barSize={18} />
+              <Bar dataKey="trips" name="Gediş sayı" fill="#333333" radius={[0, 4, 4, 0]} barSize={18} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
@@ -407,7 +407,7 @@ export const DashboardDistCharts: React.FC<Props> = ({ params, refreshTick }) =>
               <Tooltip contentStyle={TOOLTIP_STYLE} />
               <Legend iconType="circle" wrapperStyle={{ fontSize: '11px' }} />
               <Bar dataKey="passenger" name="Sərnişin rezervasiyası" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="parcel" name="Bağlama rezervasiyası" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="parcel" name="Bağlama rezervasiyası" fill="#9EB316" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
@@ -540,7 +540,7 @@ export const DashboardDistCharts: React.FC<Props> = ({ params, refreshTick }) =>
                           pct === undefined
                             ? 'bg-transparent text-slate-300 dark:text-slate-700'
                             : pct >= 50
-                            ? 'bg-brand-600 text-white'
+                            ? 'bg-[#DDF32C] text-[#1E1E1E]'
                             : pct >= 25
                             ? 'bg-brand-400 text-white'
                             : pct > 0

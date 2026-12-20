@@ -271,7 +271,7 @@ export const ChatTemplates: React.FC = () => {
             }}
             title={isCurrentlyActive ? 'Deaktiv etmək üçün klikləyin' : 'Aktiv etmək üçün klikləyin'}
             className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 ${
-              isCurrentlyActive ? 'bg-brand-600' : 'bg-slate-250 dark:bg-slate-800'
+              isCurrentlyActive ? 'bg-[#DDF32C]' : 'bg-slate-250 dark:bg-slate-800'
             }`}
           >
             <span
@@ -429,7 +429,7 @@ export const ChatTemplates: React.FC = () => {
                   type="button"
                   onClick={() => setValue('isActive', !watchIsActive)}
                   className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 ${
-                    watchIsActive ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-800'
+                    watchIsActive ? 'bg-[#DDF32C]' : 'bg-slate-300 dark:bg-slate-800'
                   }`}
                 >
                   <span

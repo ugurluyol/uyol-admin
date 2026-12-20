@@ -195,7 +195,7 @@ export const Regions: React.FC = () => {
                     onClick={() => setMetric(k)}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
                       metric === k
-                        ? 'bg-brand-600 text-white shadow-xs'
+                        ? 'bg-[#DDF32C] text-[#1E1E1E] font-semibold'
                         : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
@@ -280,7 +280,7 @@ export const Regions: React.FC = () => {
                           <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} allowDecimals={false} />
                           <Tooltip contentStyle={TOOLTIP_STYLE} />
                           <Legend iconType="circle" wrapperStyle={{ fontSize: '10px' }} />
-                          <Line type="monotone" dataKey="outgoingTrips" name="Çıxan" stroke="#7c3aed" strokeWidth={2.5} dot={{ r: 3 }} />
+                          <Line type="monotone" dataKey="outgoingTrips" name="Çıxan" stroke="#1E1E1E" strokeWidth={2.5} dot={{ r: 3 }} />
                           <Line type="monotone" dataKey="incomingTrips" name="Gələn" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3 }} />
                         </LineChart>
                       </ResponsiveContainer>
@@ -344,7 +344,7 @@ export const Regions: React.FC = () => {
               <Bar
                 dataKey="value"
                 name={REGION_METRIC_LABELS[metric]}
-                fill="#7c3aed"
+                fill="#333333"
                 radius={[0, 4, 4, 0]}
                 barSize={20}
                 onClick={(d: any) => d?.id !== undefined && setSelectedRegionId(d.id)}
@@ -391,9 +391,9 @@ export const Regions: React.FC = () => {
                         v === 0
                           ? 'bg-slate-50 dark:bg-slate-900 text-slate-300 dark:text-slate-700'
                           : ratio > 0.7
-                          ? 'bg-brand-700 text-white'
+                          ? 'bg-[#1E1E1E] text-[#DDF32C]'
                           : ratio > 0.35
-                          ? 'bg-brand-500 text-white'
+                          ? 'bg-[#DDF32C] text-[#1E1E1E]'
                           : 'bg-brand-100 dark:bg-brand-950 text-brand-700 dark:text-brand-300';
                       return (
                         <td key={colName} className="p-1">

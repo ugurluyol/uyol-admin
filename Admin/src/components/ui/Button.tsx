@@ -1,11 +1,16 @@
 import React from 'react';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'outline' | 'danger';
+  variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'dark';
   size?: 'sm' | 'md' | 'lg';
   isLoading?: boolean;
 }
 
+/**
+ * U YOL Brand Book Button:
+ * - Primary CTA: ONLY Lime (#DDF32C) with dark (#1E1E1E) text (NEVER white text on lime).
+ * - Corner radius: 10px (rounded-[10px]).
+ */
 const Button: React.FC<ButtonProps> = ({
   children,
   variant = 'primary',
@@ -15,19 +20,26 @@ const Button: React.FC<ButtonProps> = ({
   disabled,
   ...props
 }) => {
-  const baseStyle = 'inline-flex items-center justify-center font-medium rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 active:scale-98 disabled:opacity-50 disabled:pointer-events-none disabled:active:scale-100';
-  
+  const baseStyle =
+    'inline-flex items-center justify-center font-semibold rounded-[10px] transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DDF32C] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1E1E1E] active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none';
+
   const variants = {
-    primary: 'bg-brand-600 hover:bg-brand-700 text-white shadow-sm shadow-brand-500/20 focus:ring-brand-500',
-    secondary: 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 focus:ring-slate-400',
-    outline: 'border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-900 text-slate-750 dark:text-slate-300 focus:ring-slate-400',
-    danger: 'bg-red-600 hover:bg-red-700 text-white shadow-sm shadow-red-500/20 focus:ring-red-500',
+    primary:
+      'bg-[#DDF32C] hover:bg-[#CEE420] text-[#1E1E1E] border border-[#DDF32C] hover:border-[#CEE420]',
+    secondary:
+      'bg-[#E6E6E6] hover:bg-[#DADADA] dark:bg-[#333333] dark:hover:bg-[#3F3F3F] text-[#333333] dark:text-[#F2F2F2]',
+    outline:
+      'border border-[#E6E6E6] dark:border-[#3A3A3A] bg-[#FCFCFC] dark:bg-[#262626] hover:bg-[#F2F2F2] dark:hover:bg-[#333333] text-[#333333] dark:text-[#F2F2F2]',
+    dark:
+      'bg-[#333333] hover:bg-[#1E1E1E] dark:bg-[#F2F2F2] dark:hover:bg-white text-[#F2F2F2] dark:text-[#1E1E1E]',
+    danger:
+      'bg-red-600 hover:bg-red-700 text-white',
   };
 
   const sizes = {
     sm: 'px-3 py-1.5 text-xs',
-    md: 'px-4 py-2 text-sm',
-    lg: 'px-5 py-2.5 text-base',
+    md: 'px-4 py-2.5 text-sm',
+    lg: 'px-5 py-3 text-sm',
   };
 
   const isDisabled = disabled || isLoading;

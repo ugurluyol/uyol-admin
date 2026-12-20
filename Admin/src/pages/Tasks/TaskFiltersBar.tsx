@@ -61,8 +61,8 @@ export const TaskFiltersBar: React.FC<TaskFiltersBarProps> = ({
           onClick={() => set({ mine: !filters.mine })}
           className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
             filters.mine
-              ? 'bg-brand-600 text-white'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              ? 'bg-[#DDF32C] text-[#1E1E1E]'
+              : 'bg-[#F2F2F2] dark:bg-[#2A2A2A] text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#E6E6E6] dark:hover:bg-[#333333]'
           }`}
         >
           <User className="h-3.5 w-3.5" /> Mənim tapşırıqlarım

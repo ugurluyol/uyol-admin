@@ -168,8 +168,8 @@ export const TaskSettingsView: React.FC<TaskSettingsViewProps> = ({ me, team, wo
           onClick={() => setTab('my_notifications')}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
             tab === 'my_notifications'
-              ? 'bg-brand-600 text-white'
-              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+              ? 'bg-[#DDF32C] text-[#1E1E1E]'
+              : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
           }`}
         >
           <Bell className="h-4 w-4" /> Bildirişlərim & WhatsApp Qoşulmam
@@ -180,8 +180,8 @@ export const TaskSettingsView: React.FC<TaskSettingsViewProps> = ({ me, team, wo
             onClick={() => setTab('general')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
               tab === 'general'
-                ? 'bg-brand-600 text-white'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
             }`}
           >
             <Sliders className="h-4 w-4" /> Ümumi, Statuslar & İcazələr
@@ -543,8 +543,8 @@ export const TaskSettingsView: React.FC<TaskSettingsViewProps> = ({ me, team, wo
                     onClick={() => setLogFilter(k)}
                     className={`px-2.5 py-1 rounded-lg font-semibold ${
                       logFilter === k
-                        ? 'bg-brand-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                        : 'bg-[#F2F2F2] dark:bg-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
                     }`}
                   >
                     {lbl}

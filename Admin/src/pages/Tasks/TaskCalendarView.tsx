@@ -155,7 +155,7 @@ export const TaskCalendarView: React.FC<TaskCalendarViewProps> = ({ tasks, onSel
               <div className="flex items-center justify-between mb-1.5">
                 <span
                   className={`inline-flex items-center justify-center h-6 w-6 rounded-full text-xs font-bold ${
-                    isToday ? 'bg-brand-600 text-white' : 'text-slate-700 dark:text-slate-300'
+                    isToday ? 'bg-[#DDF32C] text-[#1E1E1E]' : 'text-[#333333] dark:text-[#CCCCCC]'
                   }`}
                 >
                   {cell.date.getDate()}

@@ -137,15 +137,28 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-10">
-      {/* Page Title */}
-      <div>
-        <h2 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50 flex items-center gap-2.5">
-          <Sparkles className="h-6 w-6 text-brand-600 dark:text-brand-400" />
-          Dashboard
-        </h2>
-        <p className="text-sm text-slate-400 mt-1">
-          UYOL sərnişin və bağlama daşıma platformasının əsas göstəriciləri və zaman üzrə analitikası (Asia/Baku).
-        </p>
+      {/* Brand Book Dark Header Panel (Neutral 800 #333333 + Lime Accent #DDF32C) */}
+      <div className="uyol-dark-panel px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#DDF32C] mb-1">
+            <Sparkles className="h-3.5 w-3.5" />
+            U-Yol · U-Send Analitika
+          </div>
+          <h2 className="text-2xl font-semibold text-white tracking-tight">
+            Xoş gəldiniz — Dashboard
+          </h2>
+          <p className="text-xs sm:text-sm text-[#CCCCCC] mt-1">
+            Şəhərlərarası sərnişin və bağlama daşıma platformasının əsas göstəriciləri (Asia/Baku).
+          </p>
+        </div>
+        <div className="hidden sm:flex items-center gap-2 shrink-0">
+          <span className="px-3 py-1.5 rounded-[10px] bg-[#DDF32C] text-[#1E1E1E] text-xs font-semibold">
+            U-Yol · Gedişlər
+          </span>
+          <span className="px-3 py-1.5 rounded-[10px] bg-[#1E1E1E] border border-[#4A4A4A] text-white text-xs font-semibold">
+            U-<span className="text-[#DDF32C]">Send</span> · Bağlamalar
+          </span>
+        </div>
       </div>
 
       {/* Sticky Global Filters */}

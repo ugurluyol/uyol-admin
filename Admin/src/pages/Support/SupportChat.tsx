@@ -467,7 +467,7 @@ export const SupportChat: React.FC = () => {
       {/* Top Operator Availability & Queue Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-slate-900 dark:bg-brand-600 text-lime-300 dark:text-white flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-[10px] bg-[#1E1E1E] dark:bg-[#DDF32C] text-[#DDF32C] dark:text-[#1E1E1E] flex items-center justify-center shrink-0">
             <Headset className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
@@ -696,8 +696,8 @@ export const SupportChat: React.FC = () => {
                             title={isDriver ? 'Sürücü' : 'Sərnişin'}
                             className={`absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full flex items-center justify-center border-2 border-white dark:border-slate-900 ${
                               isDriver
-                                ? 'bg-slate-900 text-lime-300'
-                                : 'bg-brand-600 text-white'
+                                ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                                : 'bg-[#DDF32C] text-[#1E1E1E]'
                             }`}
                           >
                             {isDriver ? (
@@ -734,7 +734,7 @@ export const SupportChat: React.FC = () => {
                               {chat.lastMessage || 'Yeni müraciət'}
                             </p>
                             {chat.unreadCount > 0 && (
-                              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold bg-brand-600 text-white shrink-0">
+                              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold bg-[#DDF32C] text-[#1E1E1E] shrink-0">
                                 {chat.unreadCount}
                               </span>
                             )}
@@ -835,7 +835,7 @@ export const SupportChat: React.FC = () => {
                       type="button"
                       disabled={claimMutation.isPending}
                       onClick={() => claimMutation.mutate(selectedChat.conversationUid)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-semibold bg-[#DDF32C] hover:bg-[#CEE420] text-[#1E1E1E] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DDF32C]"
                     >
                       <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Üzərimə götür</span>
@@ -917,12 +917,12 @@ export const SupportChat: React.FC = () => {
                         <div
                           className={`max-w-[75%] rounded-2xl px-3.5 py-2.5 shadow-sm ${
                             isAdmin
-                              ? 'bg-brand-600 text-white rounded-br-sm'
-                              : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200/70 dark:border-slate-800 rounded-bl-sm'
+                              ? 'bg-[#333333] text-[#F2F2F2] dark:bg-[#DDF32C] dark:text-[#1E1E1E] rounded-br-sm'
+                              : 'bg-[#FCFCFC] dark:bg-[#262626] text-[#333333] dark:text-[#F2F2F2] border border-[#E6E6E6] dark:border-[#333333] rounded-bl-sm'
                           }`}
                         >
                           {isAdmin && msg.senderDisplayName && (
-                            <p className="text-[10px] font-semibold text-brand-100 mb-0.5">
+                            <p className="text-[10px] font-semibold text-[#DDF32C] dark:text-[#333333] mb-0.5">
                               {msg.senderDisplayName}
                             </p>
                           )}
@@ -931,7 +931,7 @@ export const SupportChat: React.FC = () => {
                           </p>
                           <p
                             className={`text-[10px] mt-1 text-right ${
-                              isAdmin ? 'text-brand-100/80' : 'text-slate-400'
+                              isAdmin ? 'text-[#CCCCCC] dark:text-[#3A3A3A]' : 'text-[#8C8C8C]'
                             }`}
                           >
                             {formatTime(msg.time || msg.createdAt)}
@@ -981,7 +981,7 @@ export const SupportChat: React.FC = () => {
                     type="submit"
                     disabled={!messageText.trim() || sendMessageMutation.isPending}
                     aria-label="Mesajı göndər"
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] text-sm font-semibold bg-[#DDF32C] hover:bg-[#CEE420] disabled:opacity-50 disabled:cursor-not-allowed text-[#1E1E1E] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DDF32C]"
                   >
                     <Send className="h-4 w-4" aria-hidden="true" />
                     <span className="hidden sm:inline">Göndər</span>
@@ -1110,7 +1110,7 @@ export const SupportChat: React.FC = () => {
                   targetUid: transferTargetUid.trim() || null,
                 })
               }
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-50"
+              className="px-4 py-2 rounded-[10px] text-xs font-semibold bg-[#DDF32C] hover:bg-[#CEE420] text-[#1E1E1E] disabled:opacity-50"
             >
               {transferMutation.isPending ? 'Ötürülür...' : 'Ötür'}
             </button>
