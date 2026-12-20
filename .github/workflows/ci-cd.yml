@@ -12,12 +12,12 @@ on:
       target:
         description: "Nə deploy olunsun?"
         required: true
-        default: "all"
+        default: "admin"
         type: choice
         options:
-          - all
           - admin
           - mail-api
+          - all
 
 concurrency:
   group: uyol-admin-cicd-${{ github.ref }}
@@ -63,7 +63,7 @@ jobs:
             CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
           elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ] || ! git rev-parse HEAD~1 >/dev/null 2>&1; then
             echo "admin=true" >> "$GITHUB_OUTPUT"
-            echo "mail_api=true" >> "$GITHUB_OUTPUT"
+            echo "mail_api=false" >> "$GITHUB_OUTPUT"
             exit 0
           else
             CHANGED=$(git diff --name-only HEAD~1 HEAD)
@@ -78,7 +78,7 @@ jobs:
           if echo "$CHANGED" | grep -qE '^(Admin/|\.github/workflows/)'; then
             ADMIN_CHANGED=true
           fi
-          if echo "$CHANGED" | grep -qE '^(mail-api/|\.github/workflows/)'; then
+          if echo "$CHANGED" | grep -qE '^mail-api/'; then
             MAIL_API_CHANGED=true
           fi
 
@@ -117,7 +117,7 @@ jobs:
         run: npm run build
 
   # ---------------------------------------------------------------------------
-  # 3. CI — Mail API (Python syntax & import verification)
+  # 3. CI — Mail API (Python syntax, import & unit tests)
   # ---------------------------------------------------------------------------
   ci-mail-api:
     name: CI — Mail API
@@ -152,7 +152,7 @@ jobs:
           python -m unittest discover -s tests -v
 
   # ---------------------------------------------------------------------------
-  # 4. CD — Deploy Admin Panel to VPS (https://admin.uyol.app)
+  # 4. CD — Deploy Admin Panel to AWS EC2 (https://admin.uyol.app)
   # ---------------------------------------------------------------------------
   deploy-admin:
     name: Deploy — Admin Panel
@@ -165,60 +165,92 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install sshpass & rsync
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq sshpass rsync
+      - name: Install rsync & sshpass
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rsync sshpass
 
-      - name: Sync Admin source & build Docker container on VPS
+      - name: Sync Admin source & rebuild Docker container on AWS
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSHPASS: ${{ secrets.SSH_PASSWORD }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          DEPLOY_DIR: ${{ secrets.ADMIN_DEPLOY_DIR || '/opt/uyol-admin' }}
         run: |
           set -euo pipefail
           : "${SSH_HOST:?SSH_HOST secret is not set}"
           : "${SSH_USERNAME:?SSH_USERNAME secret is not set}"
-          : "${SSHPASS:?SSH_PASSWORD secret is not set}"
+
           SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${SSH_PORT}"
+          SSH_CMD="ssh"
 
-          sshpass -e ssh $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" "mkdir -p /root/UYOL-Admin"
+          if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
+            mkdir -p ~/.ssh
+            printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            SSH_OPTS="${SSH_OPTS} -i ~/.ssh/deploy_key"
+          elif [ -n "${SSHPASS:-}" ]; then
+            SSH_CMD="sshpass -e ssh"
+          else
+            echo "ERROR: Either SSH_PRIVATE_KEY or SSH_PASSWORD secret must be set!"
+            exit 1
+          fi
 
-          sshpass -e rsync -az --delete \
+          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" "mkdir -p ${DEPLOY_DIR}"
+
+          RSYNC_RSH="ssh ${SSH_OPTS}"
+          if [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+            RSYNC_RSH="sshpass -e ssh ${SSH_OPTS}"
+          fi
+
+          rsync -az --delete \
             --exclude='.git' \
             --exclude='.github' \
+            --exclude='.env' \
+            --exclude='docker-compose.yml' \
             --exclude='node_modules' \
             --exclude='dist' \
-            -e "ssh $SSH_OPTS" \
-            Admin/ "${SSH_USERNAME}@${SSH_HOST}:/root/UYOL-Admin/"
+            -e "$RSYNC_RSH" \
+            Admin/ "${SSH_USERNAME}@${SSH_HOST}:${DEPLOY_DIR}/"
 
-          sshpass -e ssh $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" bash -s << 'EOF'
+          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" bash -s -- "${DEPLOY_DIR}" << 'EOF'
             set -euo pipefail
-            cd /root/UYOL-Admin
+            DEPLOY_DIR="$1"
+            cd "$DEPLOY_DIR"
 
-            echo "=== Building uyol-admin Docker image ==="
-            docker build -t uyol-admin:latest .
+            DOCKER="docker"
+            if ! docker ps >/dev/null 2>&1; then
+              DOCKER="sudo docker"
+            fi
+
+            echo "=== Building uyol-admin Docker image in ${DEPLOY_DIR} ==="
+            $DOCKER build -t uyol-admin:latest .
 
             echo "=== Replacing running uyol-admin container ==="
-            docker stop uyol-admin || true
-            docker rm uyol-admin || true
-            docker run -d \
-              --name uyol-admin \
-              -p 3000:80 \
-              --restart unless-stopped \
-              uyol-admin:latest
+            if [ -f docker-compose.yml ]; then
+              $DOCKER compose up -d --force-recreate
+            else
+              $DOCKER stop uyol-admin || true
+              $DOCKER rm uyol-admin || true
+              $DOCKER run -d \
+                --name uyol-admin \
+                -p 127.0.0.1:3000:80 \
+                --restart unless-stopped \
+                uyol-admin:latest
+            fi
 
             echo "=== Health check ==="
             sleep 2
-            curl -fsS http://127.0.0.1:3000/ > /dev/null
-            docker ps --filter name=uyol-admin --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
-            docker image prune -f
+            curl -fsS http://127.0.0.1:3000/ | grep -i "<title>"
+            $DOCKER ps --filter name=uyol-admin --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+            $DOCKER image prune -f
           EOF
 
   # ---------------------------------------------------------------------------
-  # 5. CD — Deploy Mail API to VPS (https://admin.uyol.app/mail-api)
+  # 5. CD — Deploy Mail / Analytics / Tasks API to AWS EC2
   # ---------------------------------------------------------------------------
   deploy-mail-api:
-    name: Deploy — Mail API
+    name: Deploy — Mail & Tasks API
     needs: [changes, ci-mail-api]
     if: |
       needs.changes.outputs.mail_api == 'true' &&
@@ -228,51 +260,86 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install sshpass & rsync
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq sshpass rsync
+      - name: Install rsync & sshpass
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rsync sshpass
 
-      - name: Sync mail-api & rebuild container on VPS
+      - name: Sync mail-api & rebuild container on AWS
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSHPASS: ${{ secrets.SSH_PASSWORD }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          MAIL_API_DIR: ${{ secrets.MAIL_API_DEPLOY_DIR || '/opt/uyol-mail-api' }}
         run: |
           set -euo pipefail
           : "${SSH_HOST:?SSH_HOST secret is not set}"
           : "${SSH_USERNAME:?SSH_USERNAME secret is not set}"
-          : "${SSHPASS:?SSH_PASSWORD secret is not set}"
+
           SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${SSH_PORT}"
+          SSH_CMD="ssh"
+          RSYNC_RSH="ssh ${SSH_OPTS}"
 
-          sshpass -e ssh $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" "mkdir -p /opt/uyol-mailserver/mail-api"
+          if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
+            mkdir -p ~/.ssh
+            printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            SSH_OPTS="${SSH_OPTS} -i ~/.ssh/deploy_key"
+            RSYNC_RSH="ssh ${SSH_OPTS}"
+          elif [ -n "${SSHPASS:-}" ]; then
+            SSH_CMD="sshpass -e ssh"
+            RSYNC_RSH="sshpass -e ssh ${SSH_OPTS}"
+          else
+            echo "ERROR: Either SSH_PRIVATE_KEY or SSH_PASSWORD secret must be set!"
+            exit 1
+          fi
 
-          sshpass -e rsync -az --delete \
+          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" "mkdir -p ${MAIL_API_DIR}"
+
+          rsync -az --delete \
+            --exclude='.env' \
+            --exclude='docker-compose.yml' \
             --exclude='__pycache__' \
             --exclude='*.pyc' \
             --exclude='.venv' \
             --exclude='.pytest_cache' \
-            -e "ssh $SSH_OPTS" \
-            mail-api/ "${SSH_USERNAME}@${SSH_HOST}:/opt/uyol-mailserver/mail-api/"
+            -e "$RSYNC_RSH" \
+            mail-api/ "${SSH_USERNAME}@${SSH_HOST}:${MAIL_API_DIR}/"
 
-          sshpass -e ssh $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" bash -s << 'EOF'
+          $SSH_CMD $SSH_OPTS "${SSH_USERNAME}@${SSH_HOST}" bash -s -- "${MAIL_API_DIR}" << 'EOF'
             set -euo pipefail
-            cd /opt/uyol-mailserver
+            MAIL_API_DIR="$1"
+            cd "$MAIL_API_DIR"
+
+            DOCKER="docker"
+            if ! docker ps >/dev/null 2>&1; then
+              DOCKER="sudo docker"
+            fi
 
             echo "=== Building & restarting uyol-mail-api ==="
-            docker compose up -d --build mail-api
+            if [ -f docker-compose.yml ]; then
+              $DOCKER build -t uyol-mail-api:latest .
+              $DOCKER compose up -d --force-recreate
+            elif [ -f ../docker-compose.yml ]; then
+              cd ..
+              $DOCKER compose up -d --build mail-api
+            else
+              $DOCKER build -t uyol-mail-api:latest .
+              $DOCKER restart uyol-mail-api || true
+            fi
 
             echo "=== Waiting for mail-api health check ==="
             for i in $(seq 1 15); do
               if curl -fsS http://127.0.0.1:8088/mail-api/health; then
                 echo ""
-                echo "mail-api is healthy!"
-                docker image prune -f
+                echo "uyol-mail-api is healthy!"
+                $DOCKER image prune -f
                 exit 0
               fi
               sleep 2
             done
 
-            echo "ERROR: mail-api failed health check!"
-            docker logs --tail 50 uyol-mail-api
+            echo "ERROR: uyol-mail-api failed health check!"
+            $DOCKER logs --tail 50 uyol-mail-api
             exit 1
           EOF
