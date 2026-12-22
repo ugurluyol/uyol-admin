@@ -56,6 +56,15 @@ export const AccountsSecuritySection: React.FC = () => {
   const [mfaActionCode, setMfaActionCode] = useState('');
   const [mfaBusy, setMfaBusy] = useState(false);
 
+  // Email Change & Verification (OTP)
+  const [newEmailVal, setNewEmailVal] = useState('');
+  const [emailChangePw, setEmailChangePw] = useState('');
+  const [emailChangeOtp, setEmailChangeOtp] = useState('');
+  const [emailChangeStep, setEmailChangeStep] = useState<'idle' | 'confirm'>('idle');
+  const [emailOtpCode, setEmailOtpCode] = useState('');
+  const [phoneOtpCode, setPhoneOtpCode] = useState('');
+  const [verifyBusy, setVerifyBusy] = useState(false);
+
   const loadSessions = useCallback(async () => {
     if (!accountsConnected) return;
     setLoadingSessions(true);
@@ -208,6 +217,72 @@ export const AccountsSecuritySection: React.FC = () => {
       toast('error', extractAccountsError(err));
     } finally {
       setMfaBusy(false);
+    }
+  };
+
+  const handleRequestEmailChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVerifyBusy(true);
+    try {
+      const res = await accountsApi.requestEmailChange(newEmailVal.trim(), emailChangePw);
+      if (res.devCode) setEmailChangeOtp(res.devCode);
+      setEmailChangeStep('confirm');
+      toast('success', `Təsdiq OTP kodu yaradıldı (${res.target})`);
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleConfirmEmailChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVerifyBusy(true);
+    try {
+      await accountsApi.confirmEmailChange(emailChangeOtp.trim());
+      setEmailChangeStep('idle');
+      setNewEmailVal('');
+      setEmailChangePw('');
+      setEmailChangeOtp('');
+      await refreshAccountsProfile();
+      toast('success', 'E-poçt ünvanınız uğurla yeniləndi');
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleVerifyChannel = async (channel: 'email' | 'phone', step: 'request' | 'confirm') => {
+    setVerifyBusy(true);
+    try {
+      if (channel === 'email') {
+        if (step === 'request') {
+          const r = await accountsApi.requestEmailVerify();
+          if (r.devCode) setEmailOtpCode(r.devCode);
+          toast('success', 'E-poçt təsdiq kodu göndərildi');
+        } else {
+          await accountsApi.confirmEmailVerify(emailOtpCode.trim());
+          setEmailOtpCode('');
+          await refreshAccountsProfile();
+          toast('success', 'E-poçt təsdiqləndi');
+        }
+      } else {
+        if (step === 'request') {
+          const r = await accountsApi.requestPhoneVerify();
+          if (r.devCode) setPhoneOtpCode(r.devCode);
+          toast('success', 'Telefon təsdiq kodu göndərildi');
+        } else {
+          await accountsApi.confirmPhoneVerify(phoneOtpCode.trim());
+          setPhoneOtpCode('');
+          await refreshAccountsProfile();
+          toast('success', 'Telefon nömrəsi təsdiqləndi');
+        }
+      }
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    } finally {
+      setVerifyBusy(false);
     }
   };
 
@@ -422,6 +497,146 @@ export const AccountsSecuritySection: React.FC = () => {
           {sessions.length === 0 && (
             <p className="text-sm text-[#737373] text-center py-4">Aktiv sessiya tapılmadı.</p>
           )}
+        </div>
+      </Card>
+
+      {/* Email Change & Contact Verification (OTP) */}
+      <Card className="p-6 lg:col-span-2 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2]">
+              E-poçt Dəyişmə və Əlaqə Təsdiqi (OTP)
+            </h3>
+            <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
+              accounts.uyol.app üzərindən e-poçt/telefon təsdiqlənməsi və e-poçt dəyişmə sorğusu
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <Badge variant={accountsUser?.emailVerified ? 'success' : 'warning'}>
+              E-poçt: {accountsUser?.emailVerified ? 'Təsdiqli' : 'Təsdiqsiz'}
+            </Badge>
+            {accountsUser?.phoneNumber && (
+              <Badge variant={accountsUser?.phoneVerified ? 'success' : 'warning'}>
+                Telefon: {accountsUser?.phoneVerified ? 'Təsdiqli' : 'Təsdiqsiz'}
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Email change flow */}
+          <div className="p-4 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] space-y-3">
+            <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2]">
+              E-poçt ünvanını dəyiş
+            </p>
+            {emailChangeStep === 'idle' ? (
+              <form onSubmit={handleRequestEmailChange} className="space-y-2.5">
+                <Input
+                  label="Yeni e-poçt"
+                  type="email"
+                  placeholder="yeni@uyol.app"
+                  value={newEmailVal}
+                  onChange={(e) => setNewEmailVal(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Cari şifrə"
+                  type="password"
+                  value={emailChangePw}
+                  onChange={(e) => setEmailChangePw(e.target.value)}
+                  required
+                />
+                <Button type="submit" size="sm" variant="primary" isLoading={verifyBusy}>
+                  OTP Kodu Göndər
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={handleConfirmEmailChange} className="space-y-2.5">
+                <Input
+                  label="6 rəqəmli təsdiq kodu"
+                  placeholder="123456"
+                  value={emailChangeOtp}
+                  onChange={(e) => setEmailChangeOtp(e.target.value)}
+                  required
+                />
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setEmailChangeStep('idle')}>
+                    Geri
+                  </Button>
+                  <Button type="submit" size="sm" variant="primary" isLoading={verifyBusy}>
+                    Təsdiqlə
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Verify Email / Phone OTP */}
+          <div className="p-4 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] space-y-3">
+            <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2]">
+              Mövcud e-poçt / telefon təsdiqi
+            </p>
+            {!accountsUser?.emailVerified && accountsUser?.email && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isLoading={verifyBusy}
+                  onClick={() => handleVerifyChannel('email', 'request')}
+                >
+                  E-poçt Kodu Al
+                </Button>
+                <input
+                  type="text"
+                  placeholder="OTP kod"
+                  value={emailOtpCode}
+                  onChange={(e) => setEmailOtpCode(e.target.value)}
+                  className="h-9 px-2.5 w-28 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+                />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!emailOtpCode.trim() || verifyBusy}
+                  onClick={() => handleVerifyChannel('email', 'confirm')}
+                >
+                  Təsdiqlə
+                </Button>
+              </div>
+            )}
+            {!accountsUser?.phoneVerified && accountsUser?.phoneNumber && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isLoading={verifyBusy}
+                  onClick={() => handleVerifyChannel('phone', 'request')}
+                >
+                  Telefon Kodu Al
+                </Button>
+                <input
+                  type="text"
+                  placeholder="OTP kod"
+                  value={phoneOtpCode}
+                  onChange={(e) => setPhoneOtpCode(e.target.value)}
+                  className="h-9 px-2.5 w-28 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+                />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!phoneOtpCode.trim() || verifyBusy}
+                  onClick={() => handleVerifyChannel('phone', 'confirm')}
+                >
+                  Təsdiqlə
+                </Button>
+              </div>
+            )}
+            {accountsUser?.emailVerified && (!accountsUser?.phoneNumber || accountsUser?.phoneVerified) && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4" />
+                Bütün əlaqə məlumatlarınız təsdiqlənib.
+              </p>
+            )}
+          </div>
         </div>
       </Card>
     </div>

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Check,
   Copy,
+  Edit3,
   KeyRound,
   LockOpen,
   LogOut,
@@ -122,6 +123,16 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
   const [pwTarget, setPwTarget] = useState<CentralAccount | null>(null);
   const [newPw, setNewPw] = useState('');
   const [resettingPw, setResettingPw] = useState(false);
+
+  // Edit Account inline modal
+  const [editTarget, setEditTarget] = useState<CentralAccount | null>(null);
+  const [editFirst, setEditFirst] = useState('');
+  const [editLast, setEditLast] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editVerified, setEditVerified] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -292,6 +303,39 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
       await onRefresh();
     } catch (err) {
       toast('error', extractAccountsError(err));
+    }
+  };
+
+  const openEditAccount = (acc: CentralAccount) => {
+    setEditTarget(acc);
+    setEditFirst(acc.firstName || '');
+    setEditLast(acc.lastName || '');
+    setEditEmail(acc.email || '');
+    setEditUsername(acc.username || '');
+    setEditPhone(acc.phoneNumber || '');
+    setEditVerified(acc.isVerified);
+  };
+
+  const handleSaveEditAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setSavingEdit(true);
+    try {
+      await accountsApi.updateAccount(editTarget.uid, {
+        firstName: editFirst.trim(),
+        lastName: editLast.trim(),
+        email: editEmail.trim().toLowerCase() || undefined,
+        username: editUsername.trim() || undefined,
+        phoneNumber: editPhone.trim() || undefined,
+        isVerified: editVerified,
+      });
+      toast('success', 'Hesab məlumatları yeniləndi');
+      setEditTarget(null);
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -672,6 +716,45 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
         )}
       </Card>
 
+      {/* Edit Account Inline Card */}
+      {editTarget && (
+        <Card className="p-5 border-2 border-[#DDF32C] space-y-4">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-semibold text-[#333333] dark:text-[#F2F2F2]">
+              Hesabı Redaktə Et — {editTarget.fullName || editTarget.email || editTarget.uid}
+            </h4>
+            <button type="button" onClick={() => setEditTarget(null)}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <form onSubmit={handleSaveEditAccount} className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Input label="Ad" value={editFirst} onChange={(e) => setEditFirst(e.target.value)} />
+            <Input label="Soyad" value={editLast} onChange={(e) => setEditLast(e.target.value)} />
+            <Input label="E-poçt" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
+            <Input label="İstifadəçi adı" value={editUsername} onChange={(e) => setEditUsername(e.target.value)} />
+            <Input label="Telefon" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
+            <div className="flex items-end pb-2">
+              <label className="inline-flex items-center gap-2 text-xs text-[#3A3A3A] dark:text-[#CCCCCC] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editVerified}
+                  onChange={(e) => setEditVerified(e.target.checked)}
+                />
+                Təsdiqlənmiş hesab (`isVerified`)
+              </label>
+            </div>
+            <div className="md:col-span-3 flex justify-end gap-2">
+              <Button type="button" size="sm" variant="secondary" onClick={() => setEditTarget(null)}>
+                Ləğv et
+              </Button>
+              <Button type="submit" size="sm" variant="primary" isLoading={savingEdit}>
+                Yadda saxla
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
       {/* Reset Password Inline Card */}
       {pwTarget && (
         <Card className="p-5 border-2 border-[#DDF32C] space-y-3">
@@ -850,6 +933,14 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                           </Button>
                         ) : (
                           <>
+                            <button
+                              type="button"
+                              title="Hesabı redaktə et"
+                              onClick={() => openEditAccount(acc)}
+                              className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               type="button"
                               title="Rolları idarə et"

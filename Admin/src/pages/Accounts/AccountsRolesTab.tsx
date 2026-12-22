@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Shield, Trash2 } from 'lucide-react';
+import { Edit3, Plus, Shield, Trash2, X } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -27,6 +27,53 @@ export const AccountsRolesTab: React.FC<AccountsRolesTabProps> = ({
   const [defaultSystemCode, setDefaultSystemCode] = useState('UYOL');
   const [hierarchyLevel, setHierarchyLevel] = useState('30');
   const [creating, setCreating] = useState(false);
+
+  // Edit role inline state
+  const [editingRole, setEditingRole] = useState<CentralRoleDefinition | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editLevel, setEditLevel] = useState('20');
+  const [editCount, setEditCount] = useState<number | null>(null);
+  const [savingRole, setSavingRole] = useState(false);
+
+  const openEditRole = async (r: CentralRoleDefinition) => {
+    setEditingRole(r);
+    setEditName(r.name);
+    setEditDesc(r.description || '');
+    setEditLevel(String(r.hierarchyLevel));
+    setEditCount(null);
+    try {
+      const detail = await accountsApi.getRole(r.code);
+      if (typeof detail.assignedAccountsCount === 'number') {
+        setEditCount(detail.assignedAccountsCount);
+      }
+    } catch {
+      // ignore if non-admin
+    }
+  };
+
+  const handleSaveRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRole) return;
+    setSavingRole(true);
+    try {
+      await accountsApi.updateRole(editingRole.code, {
+        name: editName.trim(),
+        description: editDesc.trim(),
+        hierarchyLevel:
+          editingRole.code === 'SUPER_ADMIN'
+            ? undefined
+            : Math.min(99, Math.max(1, Number(editLevel) || editingRole.hierarchyLevel)),
+      });
+      toast('success', `Rol yeniləndi: ${editingRole.code}`);
+      setEditingRole(null);
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    } finally {
+      setSavingRole(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,6 +192,48 @@ export const AccountsRolesTab: React.FC<AccountsRolesTabProps> = ({
         </Card>
       )}
 
+      {editingRole && (
+        <Card className="p-5 border-2 border-[#DDF32C] space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="text-sm font-semibold text-[#333333] dark:text-[#F2F2F2]">
+                Rolu Redaktə Et — {editingRole.code}
+              </h4>
+              {editCount !== null && (
+                <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
+                  Bu rola bağlı hesab sayı: <strong>{editCount}</strong>
+                </p>
+              )}
+            </div>
+            <button type="button" onClick={() => setEditingRole(null)}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <form onSubmit={handleSaveRole} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+            <Input label="Ad" value={editName} onChange={(e) => setEditName(e.target.value)} required />
+            <Input label="Təsvir" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+            {editingRole.code !== 'SUPER_ADMIN' && (
+              <Input
+                label="İyerarxiya səviyyəsi (1–99)"
+                type="number"
+                min={1}
+                max={99}
+                value={editLevel}
+                onChange={(e) => setEditLevel(e.target.value)}
+              />
+            )}
+            <div className="md:col-span-3 flex justify-end gap-2">
+              <Button type="button" size="sm" variant="secondary" onClick={() => setEditingRole(null)}>
+                Ləğv et
+              </Button>
+              <Button type="submit" size="sm" variant="primary" isLoading={savingRole}>
+                Yadda saxla
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
       <Card className="p-6 space-y-4">
         <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2]">
           Mövcud Sistem və Xüsusi Rollar ({roles.length})
@@ -177,15 +266,25 @@ export const AccountsRolesTab: React.FC<AccountsRolesTabProps> = ({
                     {r.isActive ? 'Aktiv' : 'Deaktiv'}
                   </Badge>
                 </div>
-                {isSuperAdmin && r.code !== 'SUPER_ADMIN' && (
+                {isSuperAdmin && (
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleToggleActive(r)}
-                      className="text-xs font-medium text-[#333333] dark:text-[#DDF32C] hover:underline"
+                      title="Rolu redaktə et"
+                      onClick={() => openEditRole(r)}
+                      className="p-1 rounded text-[#333333] dark:text-[#CCCCCC] hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
                     >
-                      {r.isActive ? 'Deaktiv et' : 'Aktiv et'}
+                      <Edit3 className="h-3.5 w-3.5" />
                     </button>
+                    {r.code !== 'SUPER_ADMIN' && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(r)}
+                        className="text-xs font-medium text-[#333333] dark:text-[#DDF32C] hover:underline"
+                      >
+                        {r.isActive ? 'Deaktiv et' : 'Aktiv et'}
+                      </button>
+                    )}
                     {!r.isSystem && (
                       <button
                         type="button"

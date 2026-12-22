@@ -349,6 +349,12 @@ async def unified_login(payload: LoginPayload):
         logger.warning("accounts.uyol.app unreachable during login, falling back to legacy auth: %s", exc)
 
     if accounts_resp is not None:
+        if accounts_resp.status_code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="Çox sayda giriş cəhdi edildi. Zəhmət olmasa 1 dəqiqə sonra yenidən cəhd edin.",
+            )
+
         if accounts_resp.status_code == 423:
             detail = "Hesab çoxsaylı uğursuz cəhdə görə müvəqqəti bloklanıb."
             try:

@@ -82,6 +82,16 @@ export const AccountsIntegrationsTab: React.FC<AccountsIntegrationsTabProps> = (
     }
   };
 
+  const handleToggleClientActive = async (sc: CentralServiceClient) => {
+    try {
+      await accountsApi.updateServiceClient(sc.id, { isActive: !sc.isActive });
+      toast('success', sc.isActive ? 'Servis klienti deaktiv edildi' : 'Servis klienti aktivləşdirildi');
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    }
+  };
+
   const handleDeleteClient = async (sc: CentralServiceClient) => {
     if (!window.confirm(`"${sc.clientName}" servis klientini silmək istədiyinizə əminsiniz?`)) return;
     try {
@@ -118,6 +128,16 @@ export const AccountsIntegrationsTab: React.FC<AccountsIntegrationsTabProps> = (
       toast('error', extractAccountsError(err));
     } finally {
       setCreatingWh(false);
+    }
+  };
+
+  const handleToggleWebhookActive = async (w: CentralWebhook) => {
+    try {
+      await accountsApi.updateWebhook(w.id, { isActive: !w.isActive });
+      toast('success', w.isActive ? 'Webhook deaktiv edildi' : 'Webhook aktivləşdirildi');
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err));
     }
   };
 
@@ -256,6 +276,9 @@ export const AccountsIntegrationsTab: React.FC<AccountsIntegrationsTabProps> = (
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <Button size="sm" variant="secondary" onClick={() => handleToggleClientActive(sc)}>
+                  {sc.isActive ? 'Deaktiv et' : 'Aktiv et'}
+                </Button>
                 <Button size="sm" variant="secondary" onClick={() => handleRotateKey(sc)}>
                   <RefreshCw className="h-3.5 w-3.5 mr-1" />
                   Açarı Yenilə
@@ -367,9 +390,14 @@ export const AccountsIntegrationsTab: React.FC<AccountsIntegrationsTabProps> = (
                   ))}
                 </div>
               </div>
-              <Button size="sm" variant="danger" onClick={() => handleDeleteWebhook(w)}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button size="sm" variant="secondary" onClick={() => handleToggleWebhookActive(w)}>
+                  {w.isActive ? 'Deaktiv et' : 'Aktiv et'}
+                </Button>
+                <Button size="sm" variant="danger" onClick={() => handleDeleteWebhook(w)}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
             </div>
           ))}
           {webhooks.length === 0 && (

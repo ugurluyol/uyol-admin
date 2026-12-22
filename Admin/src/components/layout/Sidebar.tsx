@@ -95,6 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         { to: '/erp/users', label: 'İstifadəçilər', icon: Users },
         { to: '/erp/email', label: 'E-poçt', icon: Mail },
         { to: '/erp/audit', label: 'Audit və Dəstək', icon: Activity },
+        { to: '/admin/accounts', label: 'Mərkəzi Hesablar', icon: ShieldAlert },
       ],
     },
   ];

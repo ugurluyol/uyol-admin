@@ -230,6 +230,51 @@ export const accountsApi = {
     return data;
   },
 
+  requestEmailVerify: async (): Promise<{ ok: boolean; target?: string; devCode?: string }> => {
+    const { data } = await accountsClient.post('/api/v1/auth/verify-email/request');
+    return data;
+  },
+
+  confirmEmailVerify: async (code: string): Promise<CentralAccount> => {
+    const { data } = await accountsClient.post<CentralAccount>('/api/v1/auth/verify-email/confirm', { code });
+    return data;
+  },
+
+  requestPhoneVerify: async (): Promise<{ ok: boolean; target?: string; devCode?: string }> => {
+    const { data } = await accountsClient.post('/api/v1/auth/verify-phone/request');
+    return data;
+  },
+
+  confirmPhoneVerify: async (code: string): Promise<CentralAccount> => {
+    const { data } = await accountsClient.post<CentralAccount>('/api/v1/auth/verify-phone/confirm', { code });
+    return data;
+  },
+
+  requestEmailChange: async (
+    newEmail: string,
+    currentPassword: string,
+  ): Promise<{ ok: boolean; target: string; expiresInSeconds: number; devCode?: string }> => {
+    const { data } = await accountsClient.post('/api/v1/accounts/me/change-email/request', {
+      newEmail,
+      currentPassword,
+    });
+    return data;
+  },
+
+  confirmEmailChange: async (code: string): Promise<CentralAccount> => {
+    const { data } = await accountsClient.post<CentralAccount>('/api/v1/accounts/me/change-email/confirm', { code });
+    localStorage.setItem(ACCOUNTS_USER_KEY, JSON.stringify(data));
+    return data;
+  },
+
+  deleteMe: async (currentPassword: string): Promise<{ ok: boolean; revokedSessions: number }> => {
+    const { data } = await accountsClient.delete('/api/v1/accounts/me', {
+      data: { currentPassword },
+    });
+    clearStoredAccountsSession();
+    return data;
+  },
+
   listMySessions: async (): Promise<{ items: CentralSession[]; count: number }> => {
     const { data } = await accountsClient.get('/api/v1/accounts/me/sessions');
     return data;
@@ -277,11 +322,17 @@ export const accountsApi = {
     systemCode?: string;
     tenantId?: string;
     isActive?: boolean;
+    isVerified?: boolean;
     includeDeleted?: boolean;
     limit?: number;
     offset?: number;
   }): Promise<{ items: CentralAccount[]; count: number; total: number }> => {
     const { data } = await accountsClient.get('/api/v1/admin/accounts', { params });
+    return data;
+  },
+
+  getAccount: async (uid: string): Promise<CentralAccount> => {
+    const { data } = await accountsClient.get<CentralAccount>(`/api/v1/admin/accounts/${uid}`);
     return data;
   },
 
@@ -391,6 +442,11 @@ export const accountsApi = {
     return data;
   },
 
+  getRole: async (code: string): Promise<CentralRoleDefinition> => {
+    const { data } = await accountsClient.get<CentralRoleDefinition>(`/api/v1/admin/roles/${code}`);
+    return data;
+  },
+
   createRole: async (payload: {
     code: string;
     name: string;
@@ -491,6 +547,8 @@ export const accountsApi = {
     systemCode?: string;
     actorUid?: string;
     targetUid?: string;
+    fromDate?: string;
+    toDate?: string;
     limit?: number;
     offset?: number;
   }): Promise<{ items: CentralAuditLog[]; count: number; total: number }> => {

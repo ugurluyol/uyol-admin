@@ -24,11 +24,17 @@ const formatDate = (iso?: string | null) => {
 export const AccountsAuditTab: React.FC<AccountsAuditTabProps> = ({ logs }) => {
   const [search, setSearch] = useState('');
   const [sysFilter, setSysFilter] = useState('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const fromMs = fromDate ? new Date(fromDate).getTime() : null;
+    const toMs = toDate ? new Date(`${toDate}T23:59:59`).getTime() : null;
     return logs.filter((l) => {
       if (sysFilter !== 'ALL' && l.systemCode !== sysFilter) return false;
+      if (fromMs && l.createdAt && new Date(l.createdAt).getTime() < fromMs) return false;
+      if (toMs && l.createdAt && new Date(l.createdAt).getTime() > toMs) return false;
       if (!q) return true;
       return (
         l.action.toLowerCase().includes(q) ||
@@ -38,7 +44,7 @@ export const AccountsAuditTab: React.FC<AccountsAuditTabProps> = ({ logs }) => {
         (l.ipAddress || '').toLowerCase().includes(q)
       );
     });
-  }, [logs, search, sysFilter]);
+  }, [logs, search, sysFilter, fromDate, toDate]);
 
   return (
     <Card className="p-6 space-y-4">
@@ -75,6 +81,20 @@ export const AccountsAuditTab: React.FC<AccountsAuditTabProps> = ({ logs }) => {
               </option>
             ))}
           </select>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            title="Başlanğıc tarix"
+            className="h-9 px-2.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+          />
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            title="Son tarix"
+            className="h-9 px-2.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+          />
         </div>
       </div>
 
