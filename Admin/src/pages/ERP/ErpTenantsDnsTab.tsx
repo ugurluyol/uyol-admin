@@ -1,15 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import {
   Building2,
+  CalendarClock,
   Check,
   CheckCircle2,
   Copy,
   KeyRound,
+  Layers,
   LogOut,
   MailCheck,
   MailPlus,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Sparkles,
   UserCheck,
@@ -20,9 +23,26 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { accountsApi, extractAccountsError } from '../../api/accounts.api';
 import { headlessMailApi } from '../../api/headlessMail.api';
+import {
+  ERP_SERVICES_CATALOG,
+  type BusinessServiceLicenseMap,
+} from '../../types/erp';
+import {
+  DEFAULT_BUSINESS_SERVICES,
+  addOneMonth,
+  buildBusinessServiceMetadata,
+  buildOneMonthLicense,
+  computeActiveAllowedServices,
+  extendLicenseOneMonth,
+  extractBusinessLicenses,
+  formatAzShortDate,
+  getServiceLicenseStatus,
+  getServiceShortName,
+} from '../../utils/businessServices';
 import type { CentralAccount } from '../../types/accounts';
 
 interface ErpTenantsDnsTabProps {
@@ -80,6 +100,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   erpAccounts,
   onRefresh,
 }) => {
+  const { user } = useAuth();
   const { toast } = useToast();
 
   // Create Business Admin (ERP_BUSINESS_ADMIN) form
@@ -95,7 +116,14 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [createMailbox, setCreateMailbox] = useState(true);
+  const [selectedServices, setSelectedServices] = useState<string[]>(DEFAULT_BUSINESS_SERVICES);
   const [submitting, setSubmitting] = useState(false);
+
+  // Business Service Access Manager (1-month per-service licenses)
+  const [serviceTarget, setServiceTarget] = useState<CentralAccount | null>(null);
+  const [draftLicenses, setDraftLicenses] = useState<BusinessServiceLicenseMap>({});
+  const [syncToTenantUsers, setSyncToTenantUsers] = useState(true);
+  const [savingServices, setSavingServices] = useState(false);
 
   // Created credentials/invite + OTP banner
   const [createdResult, setCreatedResult] = useState<{
@@ -180,6 +208,22 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           return;
         }
 
+        const now = new Date();
+        const initialLicenses: BusinessServiceLicenseMap = {};
+        for (const svcId of selectedServices) {
+          initialLicenses[svcId] = buildOneMonthLicense(svcId, user?.email, now);
+        }
+        const businessMeta = buildBusinessServiceMetadata(
+          {
+            companyName: companyName.trim(),
+            tenantId: resolvedTenant,
+            tier: 'business',
+          },
+          initialLicenses,
+          user?.email,
+          now,
+        );
+
         const acc = await accountsApi.createAccount({
           email: cleanEmail,
           primaryEmail: cleanPrimaryEmail,
@@ -190,11 +234,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           lastName: lastName.trim(),
           isActive: true,
           isVerified: true,
-          metadata: {
-            companyName: companyName.trim(),
-            tenantId: resolvedTenant,
-            tier: 'business',
-          },
+          metadata: businessMeta,
           roles: [
             {
               systemCode: 'ERP',
@@ -273,6 +313,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
       setUsername('');
       setPhoneNumber('');
       setPassword('');
+      setSelectedServices(DEFAULT_BUSINESS_SERVICES);
       await onRefresh();
     } catch (err) {
       toast('error', extractAccountsError(err, 'Biznes Admin hesabı yaradılmadı'));
@@ -350,6 +391,140 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
       toast('error', extractAccountsError(err));
     } finally {
       setResettingPw(false);
+    }
+  };
+
+  // --- Business Service Access (1-Month License) Handlers ---
+  const openServiceManager = (acc: CentralAccount) => {
+    setServiceTarget(acc);
+    setDraftLicenses(extractBusinessLicenses(acc.metadata));
+    setSyncToTenantUsers(true);
+  };
+
+  const toggleCreateService = (svcId: string) => {
+    setSelectedServices((prev) =>
+      prev.includes(svcId) ? prev.filter((id) => id !== svcId) : [...prev, svcId],
+    );
+  };
+
+  const toggleDraftService = (svcId: string) => {
+    const now = new Date();
+    setDraftLicenses((prev) => {
+      const current = prev[svcId];
+      const status = getServiceLicenseStatus(current, now);
+      if (status.state === 'active' || status.state === 'expiring_soon') {
+        return {
+          ...prev,
+          [svcId]: {
+            ...current,
+            serviceId: svcId,
+            enabled: false,
+          },
+        };
+      }
+      return {
+        ...prev,
+        [svcId]: buildOneMonthLicense(svcId, user?.email, now),
+      };
+    });
+  };
+
+  const extendDraftService = (svcId: string) => {
+    const now = new Date();
+    setDraftLicenses((prev) => ({
+      ...prev,
+      [svcId]: extendLicenseOneMonth(prev[svcId], svcId, user?.email, now),
+    }));
+  };
+
+  const grantAllOneMonth = () => {
+    const now = new Date();
+    const next: BusinessServiceLicenseMap = {};
+    for (const svc of ERP_SERVICES_CATALOG) {
+      const cur = draftLicenses[svc.id];
+      const st = getServiceLicenseStatus(cur, now);
+      next[svc.id] =
+        st.state === 'active' || st.state === 'expiring_soon'
+          ? cur
+          : buildOneMonthLicense(svc.id, user?.email, now);
+    }
+    setDraftLicenses(next);
+  };
+
+  const extendActiveOneMonth = () => {
+    const now = new Date();
+    setDraftLicenses((prev) => {
+      const next: BusinessServiceLicenseMap = { ...prev };
+      for (const svc of ERP_SERVICES_CATALOG) {
+        const cur = next[svc.id];
+        if (cur?.enabled) {
+          next[svc.id] = extendLicenseOneMonth(cur, svc.id, user?.email, now);
+        }
+      }
+      return next;
+    });
+  };
+
+  const revokeAllDraftServices = () => {
+    setDraftLicenses((prev) => {
+      const next: BusinessServiceLicenseMap = {};
+      for (const svc of ERP_SERVICES_CATALOG) {
+        if (prev[svc.id]) {
+          next[svc.id] = { ...prev[svc.id], enabled: false };
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSaveBusinessServices = async () => {
+    if (!serviceTarget) return;
+    setSavingServices(true);
+    try {
+      const now = new Date();
+      const updatedMeta = buildBusinessServiceMetadata(
+        serviceTarget.metadata,
+        draftLicenses,
+        user?.email,
+        now,
+      );
+      await accountsApi.updateAccount(serviceTarget.uid, { metadata: updatedMeta });
+
+      // Optionally sync to all other ERP accounts under the same tenantId
+      let syncedCount = 0;
+      const targetTenant = serviceTarget.roles.find((r) => r.systemCode === 'ERP')?.tenantId;
+      if (syncToTenantUsers && targetTenant) {
+        const siblings = erpAccounts.filter(
+          (a) =>
+            a.uid !== serviceTarget.uid &&
+            !a.deletedAt &&
+            a.roles.some((r) => r.systemCode === 'ERP' && r.tenantId === targetTenant),
+        );
+        if (siblings.length > 0) {
+          const results = await Promise.allSettled(
+            siblings.map((sib) =>
+              accountsApi.updateAccount(sib.uid, {
+                metadata: buildBusinessServiceMetadata(sib.metadata, draftLicenses, user?.email, now),
+              }),
+            ),
+          );
+          syncedCount = results.filter((r) => r.status === 'fulfilled').length;
+        }
+      }
+
+      const activeCnt = computeActiveAllowedServices(draftLicenses, now).length;
+      toast(
+        'success',
+        syncedCount > 0
+          ? `Servis icazələri yadda saxlanıldı (${activeCnt} aktiv servis · ${syncedCount} şirkət hesabına sinxronlaşdırıldı)`
+          : `Servis icazələri yadda saxlanıldı (${activeCnt} aktiv servis, 1 aylıq icazə)`,
+      );
+      setServiceTarget(null);
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err, 'Servis icazələri yenilənmədi'));
+    } finally {
+      setSavingServices(false);
     }
   };
 
@@ -476,6 +651,71 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                   required
                 />
               </div>
+              <div className="md:col-span-3 space-y-2.5 pt-2 border-t border-[#E6E6E6] dark:border-[#333333]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-1.5">
+                      <Layers className="h-3.5 w-3.5" />
+                      Giriş İcazəsi Veriləcək Servislər (Avtomatik 1 Aylıq İcazə)
+                    </p>
+                    <p className="text-[11px] text-[#737373]">
+                      Seçilmiş <strong>{selectedServices.length} / {ERP_SERVICES_CATALOG.length}</strong> servisə bu gündən etibarən <strong>1 aylıq</strong> (bitmə: <strong>{formatAzShortDate(addOneMonth().toISOString())}</strong>) giriş icazəsi veriləcək.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedServices(ERP_SERVICES_CATALOG.map((s) => s.id))}
+                      className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#DDF32C] text-[#1E1E1E]"
+                    >
+                      Hamısını seç
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedServices(DEFAULT_BUSINESS_SERVICES)}
+                      className="px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#333333] dark:text-[#CCCCCC]"
+                    >
+                      Standart
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedServices([])}
+                      className="px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#737373]"
+                    >
+                      Təmizlə
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  {ERP_SERVICES_CATALOG.map((svc) => {
+                    const checked = selectedServices.includes(svc.id);
+                    return (
+                      <button
+                        key={svc.id}
+                        type="button"
+                        onClick={() => toggleCreateService(svc.id)}
+                        className={`p-2.5 rounded-[10px] border text-left transition-colors flex items-center justify-between gap-2 ${
+                          checked
+                            ? 'bg-[#DDF32C] border-[#1E1E1E] text-[#1E1E1E]'
+                            : 'bg-[#FCFCFC] dark:bg-[#1E1E1E] border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC] hover:border-[#999999]'
+                        }`}
+                      >
+                        <span className="text-xs font-medium leading-tight">{svc.label}</span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                            checked
+                              ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                              : 'bg-[#F2F2F7] dark:bg-[#2C2C2C] text-[#737373]'
+                          }`}
+                        >
+                          {checked ? '1 ay' : '—'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-2 text-xs text-[#3A3A3A] dark:text-[#CCCCCC] cursor-pointer">
                   <input
@@ -598,6 +838,142 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
         )}
       </Card>
 
+      {/* Business Service Permissions & 1-Month License Manager Panel */}
+      {serviceTarget && (() => {
+        const erpRole = serviceTarget.roles.find((r) => r.systemCode === 'ERP');
+        const targetCompany = String(serviceTarget.metadata?.companyName || erpRole?.tenantId || serviceTarget.email);
+        const now = new Date();
+        const activeCount = computeActiveAllowedServices(draftLicenses, now).length;
+        return (
+          <Card className="p-6 border-2 border-[#DDF32C] space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
+                    <Layers className="h-4 w-4" />
+                    Servis Giriş İcazələri (1 Aylıq) — {targetCompany}
+                  </h4>
+                  <Badge variant="brand">{activeCount} / {ERP_SERVICES_CATALOG.length} aktiv</Badge>
+                </div>
+                <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
+                  Biznes Admin: <strong>{serviceTarget.email}</strong> · Tenant: <code className="font-mono">{erpRole?.tenantId || 'global'}</code> · Seçilən hər yeni servisə avtomatik <strong>1 aylıq</strong> giriş icazəsi verilir.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" variant="primary" onClick={grantAllOneMonth}>
+                  Hamısına 1 ay ver
+                </Button>
+                <Button type="button" size="sm" variant="secondary" onClick={extendActiveOneMonth}>
+                  <CalendarClock className="h-3.5 w-3.5 mr-1" />
+                  Aktivləri +1 ay uzat
+                </Button>
+                <Button type="button" size="sm" variant="secondary" onClick={revokeAllDraftServices}>
+                  Hamısını bağla
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setServiceTarget(null)}
+                  className="p-1.5 rounded-[8px] hover:bg-[#F2F2F7] dark:hover:bg-[#333333]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {ERP_SERVICES_CATALOG.map((svc) => {
+                const lic = draftLicenses[svc.id];
+                const st = getServiceLicenseStatus(lic, now);
+                const isOn = st.state === 'active' || st.state === 'expiring_soon';
+                return (
+                  <div
+                    key={svc.id}
+                    className={`p-3.5 rounded-[12px] border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      isOn
+                        ? 'border-[#1E1E1E] dark:border-[#DDF32C] bg-[#DDF32C]/15 dark:bg-[#DDF32C]/10'
+                        : st.state === 'expired'
+                          ? 'border-red-300 dark:border-red-900 bg-red-50/60 dark:bg-red-950/20'
+                          : 'border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E]'
+                    }`}
+                  >
+                    <label className="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isOn}
+                        onChange={() => toggleDraftService(svc.id)}
+                        className="mt-1 h-4 w-4 rounded accent-[#1E1E1E]"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold text-[#333333] dark:text-[#F2F2F2]">
+                            {svc.label}
+                          </span>
+                          {st.state === 'active' && (
+                            <Badge variant="success">{st.daysLeft} gün qalıb</Badge>
+                          )}
+                          {st.state === 'expiring_soon' && (
+                            <Badge variant="warning">Tezliklə bitir · {st.daysLeft} gün</Badge>
+                          )}
+                          {st.state === 'expired' && <Badge variant="danger">Vaxtı bitib</Badge>}
+                          {st.state === 'inactive' && <Badge variant="slate">Bağlıdır</Badge>}
+                        </div>
+                        {lic?.expiresAt && (st.state !== 'inactive') ? (
+                          <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5] mt-1">
+                            Başlama: {formatAzShortDate(lic.grantedAt)} · Bitmə: <strong>{formatAzShortDate(lic.expiresAt)}</strong>
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[#737373] mt-1">
+                            Seçildikdə 1 aylıq ({formatAzShortDate(addOneMonth(now).toISOString() )}-dək) aktivləşir
+                          </p>
+                        )}
+                      </div>
+                    </label>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={st.state === 'expired' ? 'primary' : 'secondary'}
+                        onClick={() => extendDraftService(svc.id)}
+                      >
+                        <CalendarClock className="h-3.5 w-3.5 mr-1" />
+                        +1 Ay
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#E6E6E6] dark:border-[#333333]">
+              <label className="inline-flex items-center gap-2 text-xs text-[#3A3A3A] dark:text-[#CCCCCC] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncToTenantUsers}
+                  onChange={(e) => setSyncToTenantUsers(e.target.checked)}
+                />
+                Bu şirkətin (<code>{erpRole?.tenantId || 'global'}</code>) bütün digər ERP hesablarına da sinxronlaşdır
+              </label>
+              <div className="flex items-center gap-2">
+                <Button type="button" size="sm" variant="secondary" onClick={() => setServiceTarget(null)}>
+                  Ləğv et
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  isLoading={savingServices}
+                  onClick={handleSaveBusinessServices}
+                >
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                  İcazələri Yadda Saxla
+                </Button>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
+
       {/* Reset Password Inline Card */}
       {pwTarget && (
         <Card className="p-5 border-2 border-[#DDF32C] space-y-3">
@@ -663,6 +1039,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
               <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
                 <th className="py-2.5 pr-4">Şirkət / Tenant ID</th>
                 <th className="py-2.5 pr-4">Biznes Admin</th>
+                <th className="py-2.5 pr-4">Servis İcazələri (1 ay)</th>
                 <th className="py-2.5 pr-4">ERP Rolu</th>
                 <th className="py-2.5 pr-4">Yaradan</th>
                 <th className="py-2.5 pr-4">Status</th>
@@ -675,6 +1052,16 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                 const erpRole = acc.roles.find((r) => r.systemCode === 'ERP');
                 const compName = String(acc.metadata?.companyName || erpRole?.tenantId || '—');
                 const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
+                const licenses = extractBusinessLicenses(acc.metadata);
+                const now = new Date();
+                const activeIds = computeActiveAllowedServices(licenses, now);
+                const expiredCount = ERP_SERVICES_CATALOG.filter(
+                  (s) => getServiceLicenseStatus(licenses[s.id], now).state === 'expired',
+                ).length;
+                const earliestExp = activeIds
+                  .map((id) => licenses[id]?.expiresAt)
+                  .filter(Boolean)
+                  .sort()[0];
                 const creatorLabel =
                   acc.createdBy?.email ||
                   acc.createdByEmail ||
@@ -701,6 +1088,42 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                       )}
                     </td>
                     <td className="py-3 pr-4">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge variant={activeIds.length > 0 ? 'brand' : 'slate'}>
+                            {activeIds.length} / {ERP_SERVICES_CATALOG.length} aktiv
+                          </Badge>
+                          {expiredCount > 0 && (
+                            <Badge variant="danger">{expiredCount} bitib</Badge>
+                          )}
+                        </div>
+                        {activeIds.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 max-w-[240px]">
+                            {activeIds.slice(0, 3).map((id) => (
+                              <span
+                                key={id}
+                                className="px-1.5 py-0.5 rounded bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[10px] font-medium text-[#3A3A3A] dark:text-[#CCCCCC]"
+                              >
+                                {getServiceShortName(id)}
+                              </span>
+                            ))}
+                            {activeIds.length > 3 && (
+                              <span className="text-[10px] text-[#737373]">
+                                +{activeIds.length - 3}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[#8C8C8C]">Servis təyin edilməyib</p>
+                        )}
+                        {earliestExp && (
+                          <p className="text-[10px] text-[#737373]">
+                            Bitmə: {formatAzShortDate(earliestExp)}
+                          </p>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 pr-4">
                       <Badge variant={erpRole?.role === 'ERP_BUSINESS_ADMIN' ? 'brand' : 'info'}>
                         {erpRole?.role || 'ERP_BUSINESS_ADMIN'}
                       </Badge>
@@ -718,6 +1141,15 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                     </td>
                     <td className="py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          title="Servis giriş icazələrini (1 aylıq) tənzimlə"
+                          onClick={() => openServiceManager(acc)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-xs font-semibold bg-[#DDF32C] text-[#1E1E1E] hover:opacity-90"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          Servislər
+                        </button>
                         {pendingOtp && (acc.primaryEmail || acc.email) && (
                           <button
                             type="button"
@@ -776,7 +1208,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
               })}
               {businessAdmins.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-sm text-[#737373]">
+                  <td colSpan={8} className="py-8 text-center text-sm text-[#737373]">
                     Hələ şirkət biznes admin hesabı yaradılmayıb. Yuxarıdakı formdan ilk biznes admini açın.
                   </td>
                 </tr>

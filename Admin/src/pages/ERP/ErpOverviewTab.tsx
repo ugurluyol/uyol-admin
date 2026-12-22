@@ -24,6 +24,11 @@ import {
   type ErpCurrencyItem,
   type ErpProxyHealthResponse,
 } from '../../types/erp';
+import {
+  computeActiveAllowedServices,
+  extractBusinessLicenses,
+  getServiceLicenseStatus,
+} from '../../utils/businessServices';
 import type { CentralAccount, CentralRoleDefinition } from '../../types/accounts';
 import type { HeadlessMailbox } from '../../types/headlessMail';
 
@@ -55,9 +60,21 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
   const { toast } = useToast();
   const [savingConfig, setSavingConfig] = useState(false);
 
-  const businessAdminsCount = erpAccounts.filter((a) =>
+  const businessAdmins = erpAccounts.filter((a) =>
     a.roles.some((r) => r.role === 'ERP_BUSINESS_ADMIN'),
-  ).length;
+  );
+  const businessAdminsCount = businessAdmins.length;
+  const now = new Date();
+  let activeServiceLicensesTotal = 0;
+  let expiringOrExpiredTotal = 0;
+  for (const ba of businessAdmins) {
+    const lics = extractBusinessLicenses(ba.metadata);
+    activeServiceLicensesTotal += computeActiveAllowedServices(lics, now).length;
+    for (const svc of ERP_SERVICES_CATALOG) {
+      const st = getServiceLicenseStatus(lics[svc.id], now).state;
+      if (st === 'expiring_soon' || st === 'expired') expiringOrExpiredTotal += 1;
+    }
+  }
   const uniqueTenantsCount = new Set(
     erpAccounts
       .flatMap((a) => a.roles)
@@ -97,7 +114,7 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
     {
       label: 'Şirkət Biznes Adminləri',
       value: formatNum(businessAdminsCount),
-      sub: `${formatNum(uniqueTenantsCount)} qeydiyyatlı şirkət (tenant)`,
+      sub: `${formatNum(uniqueTenantsCount)} şirkət · ${formatNum(activeServiceLicensesTotal)} aktiv 1 aylıq servis${expiringOrExpiredTotal > 0 ? ` (${expiringOrExpiredTotal} bitir/bitib)` : ''}`,
       icon: Building2,
       actionPath: '/erp/tenants',
     },

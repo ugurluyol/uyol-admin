@@ -3,6 +3,17 @@ export interface ErpServiceMeta {
   label: string;
 }
 
+export interface BusinessServiceLicense {
+  serviceId: string;
+  enabled: boolean;
+  grantedAt: string;
+  expiresAt: string;
+  durationMonths: number;
+  grantedBy?: string;
+}
+
+export type BusinessServiceLicenseMap = Record<string, BusinessServiceLicense>;
+
 export const ERP_SERVICES_CATALOG: ErpServiceMeta[] = [
   { id: 'admin', label: '0. Admin & Hesablar' },
   { id: 'logistics', label: '1. Lojistika' },

@@ -26,6 +26,12 @@ import {
   type CentralAccount,
   type CentralRoleDefinition,
 } from '../../types/accounts';
+import { ERP_SERVICES_CATALOG } from '../../types/erp';
+import {
+  computeActiveAllowedServices,
+  extractBusinessLicenses,
+  formatAzShortDate,
+} from '../../utils/businessServices';
 
 interface ErpUsersTabProps {
   erpAccounts: CentralAccount[];
@@ -466,6 +472,7 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
               <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
                 <th className="py-2 pr-4">İstifadəçi</th>
                 <th className="py-2 pr-4">ERP Rolları & Tenant</th>
+                <th className="py-2 pr-4">Aktiv Servislər (1 ay)</th>
                 <th className="py-2 pr-4">Yaradan</th>
                 <th className="py-2 pr-4">Status</th>
                 <th className="py-2 text-right">Əməliyyatlar</th>
@@ -474,6 +481,12 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
             <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
               {filtered.map((acc) => {
                 const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
+                const licenses = extractBusinessLicenses(acc.metadata);
+                const activeSvcs = computeActiveAllowedServices(licenses);
+                const earliestExp = activeSvcs
+                  .map((id) => licenses[id]?.expiresAt)
+                  .filter(Boolean)
+                  .sort()[0];
                 const creatorText =
                   acc.createdBy?.email ||
                   acc.createdByEmail ||
@@ -502,6 +515,16 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
                           </Badge>
                         ))}
                     </div>
+                  </td>
+                  <td className="py-3 pr-4 text-xs">
+                    <Badge variant={activeSvcs.length > 0 ? 'brand' : 'slate'}>
+                      {activeSvcs.length} / {ERP_SERVICES_CATALOG.length} servis
+                    </Badge>
+                    {earliestExp && (
+                      <p className="text-[10px] text-[#737373] mt-0.5">
+                        Bitmə: {formatAzShortDate(earliestExp)}
+                      </p>
+                    )}
                   </td>
                   <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
                     {creatorText}
@@ -607,7 +630,7 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
               })}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-sm text-[#737373]">
+                  <td colSpan={6} className="py-8 text-center text-sm text-[#737373]">
                     ERP hesabı tapılmadı.
                   </td>
                 </tr>
