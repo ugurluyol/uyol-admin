@@ -1,140 +1,166 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Mail,
-  UserPlus,
-  Shield,
-  Crown,
-  HardDrive,
-  Search,
-  KeyRound,
-  Pencil,
-  Trash2,
-  Copy,
-  RefreshCw,
-  Eye,
-  EyeOff,
-  X,
+  Activity,
   ArrowLeft,
+  Check,
+  Copy,
+  KeyRound,
+  Mail,
+  Play,
+  Plus,
+  RefreshCw,
+  Send,
+  Shield,
   ShieldAlert,
-  Sparkles,
-  Camera,
+  Trash2,
+  Users,
+  Webhook,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/ui/Toast';
-import { mailApi } from '../../api/mail.api';
-import { MailAccountItem } from '../../types/mail';
+import { extractMailError, headlessMailApi } from '../../api/headlessMail.api';
+import {
+  MAIL_API_KEY_SCOPES,
+  MAIL_WEBHOOK_EVENTS,
+  type HeadlessMailbox,
+  type MailAccountLink,
+  type MailAdminStats,
+  type MailAlias,
+  type MailApiKey,
+  type MailAuditLog,
+  type MailWebhook,
+  type MailWebhookDelivery,
+  type OutboundQueueItem,
+} from '../../types/headlessMail';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
 import Input from '../../components/ui/Input';
 import Skeleton from '../../components/ui/Skeleton';
-import { ConfirmationModal } from '../../components/modal/ConfirmationModal';
+
+type AdminMailTab = 'mailboxes' | 'aliases' | 'queue' | 'webhooks' | 'keys-audit';
 
 function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
+  if (!bytes) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function generateStrongPassword(): string {
-  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lower = 'abcdefghijkmnpqrstuvwxyz';
-  const digits = '23456789';
-  const symbols = '!@#$%&*';
-  const all = upper + lower + digits + symbols;
-  let pw =
-    upper[Math.floor(Math.random() * upper.length)] +
-    lower[Math.floor(Math.random() * lower.length)] +
-    digits[Math.floor(Math.random() * digits.length)] +
-    symbols[Math.floor(Math.random() * symbols.length)];
-  for (let i = 0; i < 8; i++) {
-    pw += all[Math.floor(Math.random() * all.length)];
+function formatDate(iso?: string | null): string {
+  if (!iso) return '—';
+  try {
+    return new Intl.DateTimeFormat('az-AZ', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Baku',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
   }
-  return pw
-    .split('')
-    .sort(() => Math.random() - 0.5)
-    .join('');
 }
 
 export const MailAccounts: React.FC = () => {
-  const { user, isSuperAdmin, refreshProfile } = useAuth();
+  const { user, isSuperAdmin, accountsConnected } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
 
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'ALL' | 'SUPER_ADMIN' | 'ADMIN'>('ALL');
+  const isMailAdmin =
+    isSuperAdmin || Boolean(user?.roles?.some((r) => ['UYOL_ADMIN', 'ERP_ADMIN', 'ADMIN'].includes(r)));
 
-  // Create modal
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newUsername, setNewUsername] = useState('');
-  const [newFirstName, setNewFirstName] = useState('');
-  const [newLastName, setNewLastName] = useState('');
-  const [newRole, setNewRole] = useState<'ADMIN' | 'SUPER_ADMIN'>('ADMIN');
-  const [newPassword, setNewPassword] = useState('');
-  const [showNewPw, setShowNewPw] = useState(true);
-  const [isCreating, setIsCreating] = useState(false);
+  const [tab, setTab] = useState<AdminMailTab>('mailboxes');
+  const [loading, setLoading] = useState(false);
+  const [syncingAccounts, setSyncingAccounts] = useState(false);
 
-  // Edit modal
-  const [editTarget, setEditTarget] = useState<MailAccountItem | null>(null);
-  const [editFirstName, setEditFirstName] = useState('');
-  const [editLastName, setEditLastName] = useState('');
-  const [editRole, setEditRole] = useState<'ADMIN' | 'SUPER_ADMIN'>('ADMIN');
-  const [editActive, setEditActive] = useState(true);
-  const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const [isUploadingEditPhoto, setIsUploadingEditPhoto] = useState(false);
-  const [isDeletingEditPhoto, setIsDeletingEditPhoto] = useState(false);
-  const editPhotoInputRef = useRef<HTMLInputElement>(null);
+  // Admin data
+  const [stats, setStats] = useState<MailAdminStats | null>(null);
+  const [linkedAccounts, setLinkedAccounts] = useState<MailAccountLink[]>([]);
+  const [mailboxes, setMailboxes] = useState<HeadlessMailbox[]>([]);
+  const [aliases, setAliases] = useState<MailAlias[]>([]);
+  const [queueItems, setQueueItems] = useState<OutboundQueueItem[]>([]);
+  const [queueStatusFilter, setQueueStatusFilter] = useState<string>('');
+  const [webhooks, setWebhooks] = useState<MailWebhook[]>([]);
+  const [webhookDeliveries, setWebhookDeliveries] = useState<{ id: string; rows: MailWebhookDelivery[] } | null>(null);
+  const [apiKeys, setApiKeys] = useState<MailApiKey[]>([]);
+  const [auditLogs, setAuditLogs] = useState<MailAuditLog[]>([]);
+  const [revealedSecret, setRevealedSecret] = useState<{ label: string; value: string } | null>(null);
 
-  // Reset password modal
-  const [pwTarget, setPwTarget] = useState<MailAccountItem | null>(null);
-  const [resetPw, setResetPw] = useState('');
-  const [showResetPw, setShowResetPw] = useState(true);
-  const [isResettingPw, setIsResettingPw] = useState(false);
+  // Create Mailbox form
+  const [mbAddress, setMbAddress] = useState('');
+  const [mbType, setMbType] = useState<'shared' | 'personal'>('shared');
+  const [mbDisplayName, setMbDisplayName] = useState('');
+  const [mbQuotaMb, setMbQuotaMb] = useState('5120');
+  const [mbExternalId, setMbExternalId] = useState('');
+  const [creatingMb, setCreatingMb] = useState(false);
 
-  // Delete modal
-  const [deleteTarget, setDeleteTarget] = useState<MailAccountItem | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  // Create Alias form
+  const [aliasSource, setAliasSource] = useState('');
+  const [aliasDests, setAliasDests] = useState('');
+  const [aliasIsGroup, setAliasIsGroup] = useState(true);
+  const [aliasDesc, setAliasDesc] = useState('');
+  const [creatingAlias, setCreatingAlias] = useState(false);
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['mail-accounts'],
-    queryFn: () => mailApi.getAccounts(),
-    enabled: isSuperAdmin,
-  });
+  // Create Webhook form
+  const [whName, setWhName] = useState('');
+  const [whUrl, setWhUrl] = useState('');
+  const [whEvents, setWhEvents] = useState<string[]>(['*']);
+  const [creatingWh, setCreatingWh] = useState(false);
 
-  const filteredAccounts = useMemo(() => {
-    const list = data?.accounts || [];
-    const q = search.trim().toLowerCase();
-    return list.filter((acc) => {
-      if (roleFilter !== 'ALL' && acc.adminRole !== roleFilter) return false;
-      if (!q) return true;
-      return (
-        acc.email.toLowerCase().includes(q) ||
-        acc.fullName.toLowerCase().includes(q) ||
-        acc.username.toLowerCase().includes(q)
-      );
-    });
-  }, [data, search, roleFilter]);
+  // Create API Key form
+  const [keyName, setKeyName] = useState('');
+  const [keyScopes, setKeyScopes] = useState<string[]>(['mail:read', 'mail:send']);
+  const [keyDays, setKeyDays] = useState('365');
+  const [creatingKey, setCreatingKey] = useState(false);
 
-  if (!isSuperAdmin) {
+  const loadAll = useCallback(async () => {
+    if (!accountsConnected || !isMailAdmin) return;
+    setLoading(true);
+    try {
+      const [statsRes, accRes, mbRes, alRes, qRes, whRes, keyRes, logRes] = await Promise.allSettled([
+        headlessMailApi.getAdminStats(),
+        headlessMailApi.listAccounts(),
+        headlessMailApi.listAdminMailboxes(),
+        headlessMailApi.listAliases(),
+        headlessMailApi.listQueue({ status: queueStatusFilter || undefined, limit: 100 }),
+        headlessMailApi.listWebhooks(),
+        headlessMailApi.listApiKeys(),
+        headlessMailApi.listAuditLogs({ limit: 100 }),
+      ]);
+      if (statsRes.status === 'fulfilled') setStats(statsRes.value);
+      if (accRes.status === 'fulfilled') setLinkedAccounts(accRes.value);
+      if (mbRes.status === 'fulfilled') setMailboxes(mbRes.value);
+      if (alRes.status === 'fulfilled') setAliases(alRes.value);
+      if (qRes.status === 'fulfilled') setQueueItems(qRes.value);
+      if (whRes.status === 'fulfilled') setWebhooks(whRes.value);
+      if (keyRes.status === 'fulfilled') setApiKeys(keyRes.value);
+      if (logRes.status === 'fulfilled') setAuditLogs(logRes.value);
+    } catch (err) {
+      toast('error', extractMailError(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [accountsConnected, isMailAdmin, queueStatusFilter, toast]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  if (!isMailAdmin) {
     return (
       <div className="max-w-lg mx-auto py-12">
         <Card className="p-8 text-center space-y-4">
-          <div className="h-14 w-14 rounded-2xl bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
+          <div className="h-14 w-14 rounded-2xl bg-red-500/15 text-red-600 flex items-center justify-center mx-auto">
             <ShieldAlert className="h-7 w-7" />
           </div>
-          <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Giriş Məhdudlaşdırılıb
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Mail hesablarının yaradılması və rolların idarə olunması yalnız <strong>Super Admin</strong> hesabları üçün əlçatandır.
+          <h3 className="text-xl font-bold">Giriş Məhdudlaşdırılıb</h3>
+          <p className="text-sm text-[#666666] dark:text-[#B5B5B5]">
+            Mail İdarəetmə Mərkəzi yalnız Admin və Super Admin hesabları üçün əlçatandır.
           </p>
           <Button variant="secondary" onClick={() => navigate('/mail')}>
-            <ArrowLeft className="h-4 w-4 mr-2" />
+            <ArrowLeft className="h-4 w-4 mr-1.5" />
             Poçt Qutusuna Qayıt
           </Button>
         </Card>
@@ -142,855 +168,839 @@ export const MailAccounts: React.FC = () => {
     );
   }
 
-  const currentUserEmail = (user?.email || '').toLowerCase();
+  if (!accountsConnected) {
+    return (
+      <div className="max-w-lg mx-auto py-12">
+        <Card className="p-8 text-center space-y-4">
+          <Mail className="h-10 w-10 mx-auto text-[#333333] dark:text-[#DDF32C]" />
+          <h3 className="text-lg font-bold">accounts.uyol.app Sessiyası Tələb Olunur</h3>
+          <p className="text-sm text-[#666666] dark:text-[#B5B5B5]">
+            Mail İdarəetmə Mərkəzinə qoşulmaq üçün Mərkəzi Hesablar bölməsindən daxil olun.
+          </p>
+          <Button variant="primary" onClick={() => navigate('/admin/accounts')}>
+            accounts.uyol.app-a Qoşul
+          </Button>
+        </Card>
+      </div>
+    );
+  }
 
-  const copyText = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
-    toast('info', `${label} kopyalandı`);
+  const handleSyncAccounts = async () => {
+    setSyncingAccounts(true);
+    try {
+      await headlessMailApi.syncAccounts();
+      toast('success', 'accounts.uyol.app hesabları mail.uyol.app ilə sinxronlaşdırıldı');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    } finally {
+      setSyncingAccounts(false);
+    }
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreateMailbox = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUsername.trim() || newPassword.length < 6) {
-      toast('error', 'İstifadəçi adı boş ola bilməz və şifrə ən azı 6 simvol olmalıdır');
-      return;
-    }
-    setIsCreating(true);
+    if (!mbAddress.trim()) return;
+    setCreatingMb(true);
     try {
-      const res = await mailApi.createAccount({
-        username: newUsername.trim().toLowerCase(),
-        password: newPassword,
-        firstName: newFirstName.trim(),
-        lastName: newLastName.trim(),
-        role: newRole,
+      await headlessMailApi.createAdminMailbox({
+        address: mbAddress.trim().toLowerCase(),
+        mailbox_type: mbType,
+        external_account_id: mbType === 'personal' ? mbExternalId.trim() || null : null,
+        display_name: mbDisplayName.trim() || mbAddress.trim(),
+        quota_mb: Number(mbQuotaMb) || 5120,
       });
-      toast('success', res.message || 'Mail hesabı yaradıldı');
-      setCreateOpen(false);
-      setNewUsername('');
-      setNewFirstName('');
-      setNewLastName('');
-      setNewRole('ADMIN');
-      setNewPassword('');
-      queryClient.invalidateQueries({ queryKey: ['mail-accounts'] });
-    } catch (err: any) {
-      toast('error', err.response?.data?.message || err.response?.data?.detail || 'Hesab yaradılmadı');
+      setMbAddress('');
+      setMbDisplayName('');
+      setMbExternalId('');
+      toast('success', 'Poçt qutusu yaradıldı');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
     } finally {
-      setIsCreating(false);
+      setCreatingMb(false);
     }
   };
 
-  const handleEditPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !editTarget) return;
-    if (editPhotoInputRef.current) editPhotoInputRef.current.value = '';
-    if (!file.type.startsWith('image/')) {
-      toast('error', 'Yalnız şəkil faylları (JPG, PNG, WEBP) dəstəklənir');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      toast('error', 'Şəkil ölçüsü maksimum 5 MB ola bilər');
-      return;
-    }
-    setIsUploadingEditPhoto(true);
+  const handleToggleMailbox = async (mb: HeadlessMailbox) => {
     try {
-      const res = await mailApi.uploadAccountPhoto(editTarget.email, file);
-      setEditTarget(res.account);
-      toast('success', res.message || 'Profil şəkli yeniləndi');
-      queryClient.invalidateQueries({ queryKey: ['mail-accounts'] });
-      if (editTarget.email.toLowerCase() === currentUserEmail) {
-        await refreshProfile();
-      }
-    } catch (err: any) {
-      toast('error', err.response?.data?.message || err.response?.data?.detail || 'Profil şəkli yüklənmədi');
-    } finally {
-      setIsUploadingEditPhoto(false);
+      await headlessMailApi.updateAdminMailboxQuota(mb.id, { is_active: !mb.is_active });
+      toast('success', mb.is_active ? 'Poçt qutusu dayandırıldı' : 'Poçt qutusu aktivləşdirildi');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
     }
   };
 
-  const handleDeleteEditPhoto = async () => {
-    if (!editTarget) return;
-    setIsDeletingEditPhoto(true);
+  const handleUpdateQuota = async (mb: HeadlessMailbox) => {
+    const currentMb = Math.round((mb.quota_bytes || 0) / (1024 * 1024));
+    const input = window.prompt(`${mb.address} üçün yeni kvota (MB):`, String(currentMb || 5120));
+    if (!input) return;
+    const val = Number(input);
+    if (!Number.isFinite(val) || val < 10) return;
     try {
-      const res = await mailApi.deleteAccountPhoto(editTarget.email);
-      setEditTarget(res.account);
-      toast('success', res.message || 'Profil şəkli silindi');
-      queryClient.invalidateQueries({ queryKey: ['mail-accounts'] });
-      if (editTarget.email.toLowerCase() === currentUserEmail) {
-        await refreshProfile();
-      }
-    } catch (err: any) {
-      toast('error', err.response?.data?.message || err.response?.data?.detail || 'Profil şəkli silinmədi');
-    } finally {
-      setIsDeletingEditPhoto(false);
+      await headlessMailApi.updateAdminMailboxQuota(mb.id, { quota_mb: val });
+      toast('success', `Kvota ${val} MB olaraq yeniləndi`);
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
     }
   };
 
-  const openEditModal = (acc: MailAccountItem) => {
-    setEditTarget(acc);
-    setEditFirstName(acc.firstName || '');
-    setEditLastName(acc.lastName || '');
-    setEditRole(acc.adminRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN');
-    setEditActive(acc.isActive);
-  };
-
-  const handleSaveEdit = async (e: React.FormEvent) => {
+  const handleCreateAlias = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editTarget) return;
-    setIsSavingEdit(true);
+    const dests = aliasDests
+      .split(/[,;]+/)
+      .map((x) => x.trim().toLowerCase())
+      .filter((x) => x.includes('@'));
+    if (!aliasSource.trim() || dests.length === 0) {
+      toast('error', 'Mənbə ünvanı və ən azı 1 hədəf e-poçtu daxil edin');
+      return;
+    }
+    setCreatingAlias(true);
     try {
-      await mailApi.updateAccount(editTarget.email, {
-        firstName: editFirstName.trim(),
-        lastName: editLastName.trim(),
-        role: editRole,
-        isActive: editActive,
+      await headlessMailApi.createAlias({
+        source_address: aliasSource.trim().toLowerCase(),
+        destination_addresses: dests,
+        is_group: aliasIsGroup,
+        description: aliasDesc.trim(),
       });
-      toast('success', `${editTarget.email} hesabı yeniləndi`);
-      setEditTarget(null);
-      queryClient.invalidateQueries({ queryKey: ['mail-accounts'] });
-    } catch (err: any) {
-      toast('error', err.response?.data?.message || err.response?.data?.detail || 'Yeniləmə alınmadı');
+      setAliasSource('');
+      setAliasDests('');
+      setAliasDesc('');
+      toast('success', 'Alias / paylama qrupu yaradıldı');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
     } finally {
-      setIsSavingEdit(false);
+      setCreatingAlias(false);
     }
   };
 
-  const handleResetPassword = async (e: React.FormEvent) => {
+  const handleToggleAlias = async (al: MailAlias) => {
+    try {
+      await headlessMailApi.updateAlias(al.id, { is_active: !al.is_active });
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleDeleteAlias = async (al: MailAlias) => {
+    if (!window.confirm(`"${al.source_address}" aliasını silmək istədiyinizə əminsiniz?`)) return;
+    try {
+      await headlessMailApi.deleteAlias(al.id);
+      toast('success', 'Alias silindi');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleRetryQueue = async (id: string) => {
+    try {
+      await headlessMailApi.retryQueueItem(id);
+      toast('success', 'Məktub yenidən göndərişə salındı');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleFlushQueue = async () => {
+    try {
+      await headlessMailApi.flushQueue();
+      toast('success', 'Bütün gözləyən növbə emal edildi');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleCreateWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pwTarget || resetPw.length < 6) {
-      toast('error', 'Yeni şifrə ən azı 6 simvol olmalıdır');
-      return;
-    }
-    setIsResettingPw(true);
+    if (!whName.trim() || !whUrl.trim()) return;
+    setCreatingWh(true);
     try {
-      const res = await mailApi.resetAccountPassword(pwTarget.email, resetPw);
-      toast('success', res.message || 'Şifrə yeniləndi');
-      setPwTarget(null);
-      setResetPw('');
-    } catch (err: any) {
-      toast('error', err.response?.data?.message || err.response?.data?.detail || 'Şifrə yenilənmədi');
+      const res = await headlessMailApi.createWebhook({
+        name: whName.trim(),
+        url: whUrl.trim(),
+        events: whEvents.length ? whEvents : ['*'],
+      });
+      if (res.secret) setRevealedSecret({ label: `Mail Webhook Secret (${res.name})`, value: res.secret });
+      setWhName('');
+      setWhUrl('');
+      toast('success', 'Mail webhook yaradıldı');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
     } finally {
-      setIsResettingPw(false);
+      setCreatingWh(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
+  const handleTestWebhook = async (wh: MailWebhook) => {
     try {
-      const res = await mailApi.deleteAccount(deleteTarget.email);
-      toast('success', res.message || 'Mail hesabı silindi');
-      setDeleteTarget(null);
-      queryClient.invalidateQueries({ queryKey: ['mail-accounts'] });
-    } catch (err: any) {
-      toast('error', err.response?.data?.message || err.response?.data?.detail || 'Silinmə uğursuz oldu');
-    } finally {
-      setIsDeleting(false);
+      await headlessMailApi.testWebhook(wh.id);
+      toast('success', `Test webhook göndərildi: ${wh.name}`);
+      const rows = await headlessMailApi.listWebhookDeliveries(wh.id);
+      setWebhookDeliveries({ id: wh.id, rows });
+    } catch (err) {
+      toast('error', extractMailError(err));
     }
   };
+
+  const handleViewDeliveries = async (wh: MailWebhook) => {
+    try {
+      const rows = await headlessMailApi.listWebhookDeliveries(wh.id);
+      setWebhookDeliveries({ id: wh.id, rows });
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleCreateApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keyName.trim()) return;
+    setCreatingKey(true);
+    try {
+      const res = await headlessMailApi.createApiKey({
+        name: keyName.trim(),
+        scopes: keyScopes.length ? keyScopes : ['mail:read'],
+        expires_in_days: Number(keyDays) || 365,
+      });
+      if (res.api_key) setRevealedSecret({ label: `Mail API Key (${res.name})`, value: res.api_key });
+      setKeyName('');
+      toast('success', 'API açarı yaradıldı! Yalnız 1 dəfə göstərilir.');
+      await loadAll();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const toggleArr = (arr: string[], setArr: (v: string[]) => void, val: string) =>
+    setArr(arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val]);
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Dark Brand Book Header */}
+      <div className="uyol-dark-panel px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50">
-              Mail və Admin Hesabları
-            </h2>
-            <Badge variant="info">@{data?.domain || 'uyol.app'}</Badge>
+          <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#DDF32C] mb-1">
+            <Mail className="h-3.5 w-3.5" />
+            U-Yol Headless Mail Server · Control Plane (mail.uyol.app)
           </div>
-          <p className="text-sm text-slate-400 mt-1">
-            Yaradılan hər mail hesabı həm korporativ e-poçt, həm də admin panel girişi kimi işləyir.
+          <h2 className="text-2xl font-semibold text-white">Mail İdarəetmə Mərkəzi</h2>
+          <p className="text-xs sm:text-sm text-[#CCCCCC] mt-1">
+            Poçt qutuları, paylaşılan qutular, alias/qruplar, SMTP göndəriş növbəsi, outgoing webhook-lar, API açarları və audit jurnalı.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="secondary" size="sm" onClick={() => navigate('/admin/accounts')}>
-            <Shield className="h-4 w-4 mr-1.5" />
-            Mərkəzi Hesablar (accounts.uyol.app)
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/mail')}>
-            <Mail className="h-4 w-4 mr-1.5" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => navigate('/mail')}>
+            <ArrowLeft className="h-4 w-4 mr-1" />
             Poçt Qutusu
           </Button>
-          <Button
-            onClick={() => {
-              setNewPassword(generateStrongPassword());
-              setCreateOpen(true);
-            }}
-          >
-            <UserPlus className="h-4 w-4 mr-2" />
-            Yeni Mail Hesabı
+          <Button size="sm" variant="secondary" onClick={() => navigate('/admin/accounts')}>
+            <Shield className="h-4 w-4 mr-1" />
+            accounts.uyol.app
+          </Button>
+          <Button size="sm" variant="primary" isLoading={syncingAccounts} onClick={handleSyncAccounts}>
+            <RefreshCw className="h-4 w-4 mr-1" />
+            Hesabları Sinxronlaşdır
           </Button>
         </div>
       </div>
 
-      {/* KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-brand-100 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center">
-            <Mail className="h-6 w-6" />
+      {/* Revealed one-time secret banner */}
+      {revealedSecret && (
+        <div className="p-4 rounded-[10px] bg-[#1E1E1E] text-white border border-[#DDF32C] space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#DDF32C]">
+              {revealedSecret.label} — Yalnız bir dəfə göstərilir!
+            </span>
+            <button type="button" onClick={() => setRevealedSecret(null)}>
+              <X className="h-4 w-4 text-[#CCCCCC]" />
+            </button>
           </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Ümumi Hesablar
-            </p>
-            <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-50">
-              {isLoading ? '—' : data?.stats.totalAccounts ?? 0}
-            </p>
+          <div className="flex items-center gap-2">
+            <code className="flex-1 px-3 py-1.5 rounded bg-[#2C2C2C] text-xs font-mono break-all">
+              {revealedSecret.value}
+            </code>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                navigator.clipboard.writeText(revealedSecret.value);
+                toast('success', 'Kopyalandı');
+              }}
+            >
+              <Copy className="h-3.5 w-3.5 mr-1" />
+              Kopyala
+            </Button>
           </div>
-        </Card>
+        </div>
+      )}
 
-        <Card className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-            <Crown className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Super Adminlər
-            </p>
-            <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-50">
-              {isLoading ? '—' : data?.stats.superAdminCount ?? 0}
-            </p>
-          </div>
+      {/* Stats KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <Card className="p-4">
+          <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">Bağlı Hesablar</p>
+          <p className="text-2xl font-bold mt-1">{Number(stats?.accounts ?? linkedAccounts.length)}</p>
         </Card>
-
-        <Card className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-            <Shield className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Adminlər
-            </p>
-            <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-50">
-              {isLoading ? '—' : data?.stats.adminCount ?? 0}
-            </p>
-          </div>
+        <Card className="p-4">
+          <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">Poçt Qutuları</p>
+          <p className="text-2xl font-bold mt-1">{Number(stats?.mailboxes ?? mailboxes.length)}</p>
         </Card>
-
-        <Card className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-            <HardDrive className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Yaddaş / Məktub
-            </p>
-            <p className="text-lg font-extrabold text-slate-900 dark:text-slate-50">
-              {isLoading
-                ? '—'
-                : `${formatBytes(data?.stats.totalStorageBytes ?? 0)}`}
-            </p>
-            {!isLoading && (
-              <p className="text-xs text-slate-400">
-                {data?.stats.totalMessages ?? 0} məktub
-              </p>
-            )}
-          </div>
+        <Card className="p-4">
+          <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">Ümumi Məktublar</p>
+          <p className="text-2xl font-bold mt-1">{Number(stats?.messages ?? 0)}</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">İstifadə Yaddaşı</p>
+          <p className="text-2xl font-bold mt-1">{formatBytes(Number(stats?.used_bytes ?? 0))}</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">SMTP Növbə</p>
+          <p className="text-2xl font-bold mt-1">{queueItems.length}</p>
         </Card>
       </div>
 
-      {/* Filters & Search */}
-      <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="E-poçt və ya ad ilə axtar..."
-            className="w-full pl-9 pr-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          {(['ALL', 'SUPER_ADMIN', 'ADMIN'] as const).map((rf) => (
-            <button
-              key={rf}
-              type="button"
-              onClick={() => setRoleFilter(rf)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                roleFilter === rf
-                  ? 'bg-[#DDF32C] text-[#1E1E1E] font-semibold'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              {rf === 'ALL' ? 'Hamısı' : rf === 'SUPER_ADMIN' ? 'Super Admin' : 'Admin'}
-            </button>
-          ))}
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { key: 'mailboxes' as AdminMailTab, label: `Poçt Qutuları (${mailboxes.length})`, icon: Mail },
+          { key: 'aliases' as AdminMailTab, label: `Alias & Qruplar (${aliases.length})`, icon: Users },
+          { key: 'queue' as AdminMailTab, label: `SMTP Növbə (${queueItems.length})`, icon: Send },
+          { key: 'webhooks' as AdminMailTab, label: `Webhooks (${webhooks.length})`, icon: Webhook },
+          { key: 'keys-audit' as AdminMailTab, label: 'API Açarları & Audit', icon: KeyRound },
+        ].map((t) => (
           <button
+            key={t.key}
             type="button"
-            onClick={() => refetch()}
-            className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-brand-600 hover:bg-slate-50 dark:hover:bg-slate-850"
-            title="Yenilə"
+            onClick={() => setTab(t.key)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
+              tab === t.key
+                ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
+            }`}
           >
-            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin text-brand-600' : ''}`} />
+            <t.icon className="h-4 w-4" />
+            {t.label}
           </button>
-        </div>
-      </Card>
+        ))}
+      </div>
 
-      {/* Accounts Table */}
-      <div className="overflow-x-auto bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 rounded-xl shadow-sm">
-        <table className="w-full border-collapse text-left text-sm text-slate-600 dark:text-slate-200">
-          <thead className="bg-slate-50 dark:bg-slate-950 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
-            <tr>
-              <th className="px-6 py-4">Hesab / E-poçt</th>
-              <th className="px-6 py-4">Admin Rolu</th>
-              <th className="px-6 py-4">Status</th>
-              <th className="px-6 py-4">Poçt Statistikası</th>
-              <th className="px-6 py-4 text-right">Əməliyyatlar</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-150 dark:divide-slate-800">
-            {isLoading ? (
-              Array.from({ length: 4 }).map((_, i) => (
-                <tr key={i}>
-                  <td className="px-6 py-4" colSpan={5}>
-                    <Skeleton className="h-10 w-full" />
-                  </td>
-                </tr>
-              ))
-            ) : error ? (
-              <tr>
-                <td colSpan={5} className="px-6 py-10 text-center text-red-500 font-medium">
-                  Mail hesabları yüklənərkən xəta baş verdi.
-                </td>
-              </tr>
-            ) : filteredAccounts.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-6 py-10 text-center text-slate-400">
-                  Uyğun mail hesabı tapılmadı.
-                </td>
-              </tr>
-            ) : (
-              filteredAccounts.map((acc) => {
-                const isSelf = acc.email.toLowerCase() === currentUserEmail;
-                return (
-                  <tr
-                    key={acc.email}
-                    className="hover:bg-slate-50/60 dark:hover:bg-slate-850/40 transition-colors"
+      {loading && mailboxes.length === 0 ? (
+        <Skeleton className="h-64 w-full rounded-xl" />
+      ) : (
+        <>
+          {/* TAB 1: Mailboxes */}
+          {tab === 'mailboxes' && (
+            <div className="space-y-6">
+              <Card className="p-6 space-y-4">
+                <h3 className="text-base font-semibold">Yeni Şəxsi və ya Paylaşılan Poçt Qutusu Yarat</h3>
+                <form onSubmit={handleCreateMailbox} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+                  <Input
+                    label="E-poçt ünvanı *"
+                    placeholder="support@uyol.app"
+                    value={mbAddress}
+                    onChange={(e) => setMbAddress(e.target.value)}
+                    required
+                  />
+                  <div>
+                    <label className="block text-xs font-medium mb-1.5">Növ</label>
+                    <select
+                      value={mbType}
+                      onChange={(e) => setMbType(e.target.value as 'shared' | 'personal')}
+                      className="w-full h-10 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-sm"
+                    >
+                      <option value="shared">Paylaşılan (shared)</option>
+                      <option value="personal">Şəxsi (personal)</option>
+                    </select>
+                  </div>
+                  <Input
+                    label="Görünən ad"
+                    placeholder="UYOL Dəstək"
+                    value={mbDisplayName}
+                    onChange={(e) => setMbDisplayName(e.target.value)}
+                  />
+                  <Input
+                    label="Kvota (MB)"
+                    type="number"
+                    min={50}
+                    value={mbQuotaMb}
+                    onChange={(e) => setMbQuotaMb(e.target.value)}
+                  />
+                  <Button type="submit" variant="primary" isLoading={creatingMb}>
+                    <Plus className="h-4 w-4 mr-1" />
+                    Yarat
+                  </Button>
+                  {mbType === 'personal' && (
+                    <div className="md:col-span-5">
+                      <select
+                        value={mbExternalId}
+                        onChange={(e) => setMbExternalId(e.target.value)}
+                        className="w-full h-10 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-sm"
+                      >
+                        <option value="">accounts.uyol.app hesabı seçin (istəyə bağlı)...</option>
+                        {linkedAccounts.map((a) => (
+                          <option key={a.id} value={a.external_id}>
+                            {a.email} ({a.display_name})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </form>
+              </Card>
+
+              <Card className="p-6">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
+                        <th className="py-2 pr-4">Poçt Qutusu</th>
+                        <th className="py-2 pr-4">Növ</th>
+                        <th className="py-2 pr-4">Yaddaş / Kvota</th>
+                        <th className="py-2 pr-4">Status</th>
+                        <th className="py-2 text-right">Əməliyyatlar</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
+                      {mailboxes.map((mb) => (
+                        <tr key={mb.id}>
+                          <td className="py-3 pr-4">
+                            <p className="font-semibold">{mb.address}</p>
+                            <p className="text-xs text-[#737373]">{mb.display_name}</p>
+                          </td>
+                          <td className="py-3 pr-4">
+                            <Badge variant={mb.mailbox_type === 'shared' ? 'brand' : 'info'}>
+                              {mb.mailbox_type}
+                            </Badge>
+                          </td>
+                          <td className="py-3 pr-4 text-xs">
+                            {formatBytes(mb.used_bytes)} / {formatBytes(mb.quota_bytes)}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <Badge variant={mb.is_active ? 'success' : 'danger'}>
+                              {mb.is_active ? 'Aktiv' : 'Deaktiv'}
+                            </Badge>
+                          </td>
+                          <td className="py-3 text-right space-x-1.5">
+                            <Button size="sm" variant="secondary" onClick={() => handleUpdateQuota(mb)}>
+                              Kvota
+                            </Button>
+                            <Button size="sm" variant="secondary" onClick={() => handleToggleMailbox(mb)}>
+                              {mb.is_active ? 'Dayandır' : 'Aktivləşdir'}
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </div>
+          )}
+
+          {/* TAB 2: Aliases & Groups */}
+          {tab === 'aliases' && (
+            <div className="space-y-6">
+              <Card className="p-6 space-y-4">
+                <h3 className="text-base font-semibold">Yeni Alias və ya Paylama Qrupu</h3>
+                <form onSubmit={handleCreateAlias} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                  <Input
+                    label="Mənbə ünvan *"
+                    placeholder="team@uyol.app"
+                    value={aliasSource}
+                    onChange={(e) => setAliasSource(e.target.value)}
+                    required
+                  />
+                  <Input
+                    label="Hədəf ünvanlar (vergüllə) *"
+                    placeholder="admin@uyol.app, support@uyol.app"
+                    value={aliasDests}
+                    onChange={(e) => setAliasDests(e.target.value)}
+                    required
+                  />
+                  <Input
+                    label="Təsvir"
+                    placeholder="Komanda paylama qrupu"
+                    value={aliasDesc}
+                    onChange={(e) => setAliasDesc(e.target.value)}
+                  />
+                  <div className="md:col-span-3 flex items-center justify-between">
+                    <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={aliasIsGroup}
+                        onChange={(e) => setAliasIsGroup(e.target.checked)}
+                      />
+                      Paylama qrupu (`is_group`)
+                    </label>
+                    <Button type="submit" variant="primary" size="sm" isLoading={creatingAlias}>
+                      <Plus className="h-4 w-4 mr-1" />
+                      Alias Yarat
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+
+              <Card className="p-6 space-y-2.5">
+                {aliases.map((al) => (
+                  <div
+                    key={al.id}
+                    className="p-3.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                   >
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`h-10 w-10 rounded-full overflow-hidden flex items-center justify-center font-bold text-sm shrink-0 ${
-                            acc.adminRole === 'SUPER_ADMIN'
-                              ? 'bg-brand-100 text-brand-700 dark:bg-brand-950 dark:text-brand-400'
-                              : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400'
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm">{al.source_address}</span>
+                        {al.is_group && <Badge variant="brand">Qrup</Badge>}
+                        <Badge variant={al.is_active ? 'success' : 'danger'}>
+                          {al.is_active ? 'Aktiv' : 'Deaktiv'}
+                        </Badge>
+                      </div>
+                      <p className="text-[#666666] dark:text-[#B5B5B5] mt-0.5 font-mono">
+                        → {al.destination_addresses.join(', ')}
+                      </p>
+                      {al.description && <p className="text-[#737373] mt-0.5">{al.description}</p>}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button size="sm" variant="secondary" onClick={() => handleToggleAlias(al)}>
+                        {al.is_active ? 'Deaktiv et' : 'Aktiv et'}
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => handleDeleteAlias(al)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {aliases.length === 0 && (
+                  <p className="text-sm text-[#737373] text-center py-6">Alias yoxdur.</p>
+                )}
+              </Card>
+            </div>
+          )}
+
+          {/* TAB 3: Outbound SMTP Queue */}
+          {tab === 'queue' && (
+            <Card className="p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-semibold">Outbound SMTP Növbəsi</h3>
+                  <select
+                    value={queueStatusFilter}
+                    onChange={(e) => setQueueStatusFilter(e.target.value)}
+                    className="h-9 px-2.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+                  >
+                    <option value="">Bütün statuslar</option>
+                    <option value="queued">queued</option>
+                    <option value="sending">sending</option>
+                    <option value="delivered">delivered</option>
+                    <option value="deferred">deferred</option>
+                    <option value="bounced">bounced</option>
+                    <option value="failed">failed</option>
+                  </select>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="secondary" onClick={loadAll}>
+                    <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                    Yenilə
+                  </Button>
+                  <Button size="sm" variant="primary" onClick={handleFlushQueue}>
+                    <Play className="h-3.5 w-3.5 mr-1" />
+                    Bütün Növbəni Emal Et (Flush)
+                  </Button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E6E6E6] dark:border-[#333333] uppercase text-[#737373]">
+                      <th className="py-2 pr-3">Göndərən → Alıcı</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3">Cəhd</th>
+                      <th className="py-2 pr-3">Xəta / Cavab</th>
+                      <th className="py-2 pr-3">Tarix</th>
+                      <th className="py-2 text-right">Əməliyyat</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
+                    {queueItems.map((q) => (
+                      <tr key={q.id}>
+                        <td className="py-2.5 pr-3 font-mono">
+                          {q.sender_address} → {q.recipient_address}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <Badge
+                            variant={
+                              q.status === 'delivered'
+                                ? 'success'
+                                : q.status === 'failed' || q.status === 'bounced'
+                                  ? 'danger'
+                                  : 'warning'
+                            }
+                          >
+                            {q.status}
+                          </Badge>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {q.attempts}/{q.max_attempts}
+                        </td>
+                        <td className="py-2.5 pr-3 max-w-xs truncate text-[#666666] dark:text-[#B5B5B5]">
+                          {q.last_error || q.remote_response || '—'}
+                        </td>
+                        <td className="py-2.5 pr-3 whitespace-nowrap">{formatDate(q.created_at)}</td>
+                        <td className="py-2.5 text-right">
+                          {q.status !== 'delivered' && (
+                            <Button size="sm" variant="secondary" onClick={() => handleRetryQueue(q.id)}>
+                              Yenidən göndər
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {queueItems.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-sm text-[#737373]">
+                          Növbədə qeyd yoxdur.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          {/* TAB 4: Outgoing Webhooks */}
+          {tab === 'webhooks' && (
+            <div className="space-y-6">
+              <Card className="p-6 space-y-4">
+                <h3 className="text-base font-semibold">Yeni Outgoing Mail Webhook</h3>
+                <form onSubmit={handleCreateWebhook} className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                    <Input label="Ad *" placeholder="CRM Sync" value={whName} onChange={(e) => setWhName(e.target.value)} required />
+                    <Input label="URL *" placeholder="https://..." value={whUrl} onChange={(e) => setWhUrl(e.target.value)} required />
+                    <Button type="submit" variant="primary" isLoading={creatingWh}>
+                      <Plus className="h-4 w-4 mr-1" />
+                      Webhook Yarat
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MAIL_WEBHOOK_EVENTS.map((ev) => {
+                      const on = whEvents.includes(ev);
+                      return (
+                        <button
+                          key={ev}
+                          type="button"
+                          onClick={() => toggleArr(whEvents, setWhEvents, ev)}
+                          className={`px-2.5 py-1 rounded-[8px] text-xs font-mono border inline-flex items-center gap-1 ${
+                            on
+                              ? 'bg-[#DDF32C] border-[#DDF32C] text-[#1E1E1E] font-semibold'
+                              : 'border-[#E6E6E6] dark:border-[#333333] text-[#666666]'
                           }`}
                         >
-                          {acc.profilePictureUrl ? (
-                            <img
-                              src={acc.profilePictureUrl}
-                              alt={acc.fullName || acc.email}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            (acc.fullName || acc.email)[0].toUpperCase()
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                              {acc.firstName || acc.lastName ? acc.fullName : acc.username}
-                            </span>
-                            {isSelf && <Badge variant="slate">Siz</Badge>}
-                          </div>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span className="text-xs font-mono text-brand-600 dark:text-brand-400">
-                              {acc.email}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => copyText(acc.email, 'E-poçt ünvanı')}
-                              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                              title="Kopyala"
-                            >
-                              <Copy className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </td>
+                          {on && <Check className="h-3 w-3" />}
+                          {ev}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </form>
+              </Card>
 
-                    <td className="px-6 py-4">
-                      {acc.adminRole === 'SUPER_ADMIN' ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/20">
-                          <Crown className="h-3.5 w-3.5" />
-                          SUPER ADMIN
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                          <Shield className="h-3.5 w-3.5" />
-                          ADMIN
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="px-6 py-4">
-                      <Badge variant={acc.isActive ? 'success' : 'danger'}>
-                        {acc.isActive ? 'Aktiv' : 'Deaktiv'}
-                      </Badge>
-                    </td>
-
-                    <td className="px-6 py-4">
-                      <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                        {acc.messageCount} məktub
-                      </div>
-                      <div className="text-xs text-slate-400">
-                        {formatBytes(acc.storageBytes)}
-                      </div>
-                    </td>
-
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => openEditModal(acc)}
-                          title="Redaktə et / Rol dəyiş"
-                        >
-                          <Pencil className="h-3.5 w-3.5 mr-1" />
-                          Redaktə
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setPwTarget(acc);
-                            setResetPw(generateStrongPassword());
-                          }}
-                          title="Şifrəni yenilə"
-                        >
-                          <KeyRound className="h-3.5 w-3.5 mr-1" />
-                          Şifrə
-                        </Button>
-                        {!isSelf && (
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            onClick={() => setDeleteTarget(acc)}
-                            title="Hesabı sil"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Create Account Modal */}
-      {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            onClick={() => setCreateOpen(false)}
-            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-          />
-          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Yeni Mail və Admin Hesabı Yarat
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Hesab avtomatik olaraq həm mail serverdə, həm də admin paneldə yaradılacaq.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreate} className="space-y-4">
-              {/* Username + @uyol.app */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  E-poçt ünvanı
-                </label>
-                <div className="flex items-stretch rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 focus-within:ring-4 focus-within:ring-brand-500/20 focus-within:border-brand-500 overflow-hidden">
-                  <input
-                    type="text"
-                    value={newUsername}
-                    onChange={(e) => setNewUsername(e.target.value.replace(/[^a-zA-Z0-9._-]/g, '').toLowerCase())}
-                    placeholder="məs: sales, hr, info"
-                    className="flex-1 px-4 py-2 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none"
-                    required
-                  />
-                  <span className="px-3.5 py-2 bg-slate-100 dark:bg-slate-850 text-slate-600 dark:text-slate-300 text-sm font-semibold border-l border-slate-200 dark:border-slate-800 flex items-center">
-                    @{data?.domain || 'uyol.app'}
-                  </span>
-                </div>
-              </div>
-
-              {/* First & Last Name (optional) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input
-                  label="Ad (istəyə bağlı)"
-                  placeholder="Məs: Elşən"
-                  value={newFirstName}
-                  onChange={(e) => setNewFirstName(e.target.value)}
-                />
-                <Input
-                  label="Soyad (istəyə bağlı)"
-                  placeholder="Məs: Əliyev"
-                  value={newLastName}
-                  onChange={(e) => setNewLastName(e.target.value)}
-                />
-              </div>
-
-              {/* Role Selection */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Admin Panel Rolu
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setNewRole('ADMIN')}
-                    className={`p-3 rounded-xl border text-left transition-all ${
-                      newRole === 'ADMIN'
-                        ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/40 ring-2 ring-brand-500/20'
-                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-850'
-                    }`}
+              <Card className="p-6 space-y-3">
+                {webhooks.map((wh) => (
+                  <div
+                    key={wh.id}
+                    className="p-4 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
-                    <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-slate-100">
-                      <Shield className="h-4 w-4 text-indigo-500" />
-                      Admin
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm">{wh.name}</span>
+                        <Badge variant={wh.is_active ? 'success' : 'danger'}>
+                          {wh.is_active ? 'Aktiv' : 'Deaktiv'}
+                        </Badge>
+                      </div>
+                      <p className="font-mono text-[#666666] truncate">{wh.url}</p>
+                      <p className="text-[11px] text-[#737373] font-mono">{wh.events.join(', ')}</p>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                      Standart admin panel icazələri və öz poçt qutusu.
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setNewRole('SUPER_ADMIN')}
-                    className={`p-3 rounded-xl border text-left transition-all ${
-                      newRole === 'SUPER_ADMIN'
-                        ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-950/40 ring-2 ring-brand-500/20'
-                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-850'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-slate-100">
-                      <Crown className="h-4 w-4 text-brand-500" />
-                      Super Admin
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                      Tam səlahiyyət + yeni mail hesabı yaratma və idarəetmə.
-                    </p>
-                  </button>
-                </div>
-              </div>
-
-              {/* Password with Generator */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Şifrə (min. 6 simvol)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setNewPassword(generateStrongPassword())}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Güclü şifrə yarat
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type={showNewPw ? 'text' : 'password'}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="••••••"
-                    className="w-full px-4 py-2 pr-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-4 focus:ring-brand-500/20 focus:border-brand-500"
-                    required
-                  />
-                  <div className="absolute right-2.5 top-2 flex items-center gap-1">
-                    {newPassword && (
-                      <button
-                        type="button"
-                        onClick={() => copyText(newPassword, 'Şifrə')}
-                        className="p-1 text-slate-400 hover:text-brand-600"
-                        title="Şifrəni kopyala"
+                    <div className="flex flex-wrap gap-1.5 shrink-0">
+                      <Button size="sm" variant="secondary" onClick={() => handleTestWebhook(wh)}>
+                        Test Göndər
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => handleViewDeliveries(wh)}>
+                        Loglar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={async () => {
+                          await headlessMailApi.updateWebhook(wh.id, { is_active: !wh.is_active });
+                          await loadAll();
+                        }}
                       >
-                        <Copy className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPw(!showNewPw)}
-                      className="p-1 text-slate-400 hover:text-slate-600"
-                    >
-                      {showNewPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {wh.is_active ? 'Deaktiv' : 'Aktiv'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={async () => {
+                          await headlessMailApi.deleteWebhook(wh.id);
+                          await loadAll();
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {webhooks.length === 0 && (
+                  <p className="text-sm text-[#737373] text-center py-6">Webhook yoxdur.</p>
+                )}
+              </Card>
+
+              {webhookDeliveries && (
+                <Card className="p-6 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-semibold">Son Webhook Çatdırılmaları ({webhookDeliveries.rows.length})</h4>
+                    <button type="button" onClick={() => setWebhookDeliveries(null)}>
+                      <X className="h-4 w-4" />
                     </button>
                   </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-150 dark:border-slate-800">
-                <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
-                  Ləğv et
-                </Button>
-                <Button type="submit" isLoading={isCreating}>
-                  <UserPlus className="h-4 w-4 mr-1.5" />
-                  Hesab Yarat
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Account Modal */}
-      {editTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            onClick={() => setEditTarget(null)}
-            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-          />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Hesabı Redaktə Et
-                </h3>
-                <p className="text-xs font-mono text-brand-600 dark:text-brand-400 mt-0.5">
-                  {editTarget.email}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditTarget(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto text-xs">
+                    {webhookDeliveries.rows.map((d) => (
+                      <div key={d.id} className="p-2.5 rounded border border-[#E6E6E6] dark:border-[#333333] flex justify-between gap-2">
+                        <span>
+                          <strong>{d.event_type}</strong> · HTTP {d.http_status || '—'} · {d.status}
+                        </span>
+                        <span className="text-[#737373]">{formatDate(d.created_at)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              )}
             </div>
+          )}
 
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              {/* Profile Photo Manager for Account */}
-              <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
-                <div className="h-14 w-14 rounded-full overflow-hidden bg-brand-100 dark:bg-brand-950 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-lg shrink-0">
-                  {editTarget.profilePictureUrl ? (
-                    <img
-                      src={editTarget.profilePictureUrl}
-                      alt={editTarget.email}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    (editTarget.fullName || editTarget.email)[0].toUpperCase()
+          {/* TAB 5: Service API Keys & Mail Audit Logs */}
+          {tab === 'keys-audit' && (
+            <div className="space-y-6">
+              <Card className="p-6 space-y-4">
+                <h3 className="text-base font-semibold flex items-center gap-2">
+                  <KeyRound className="h-4 w-4" />
+                  Servis API Açarları (`X-API-Key: uyol_sk_...`)
+                </h3>
+                <form onSubmit={handleCreateApiKey} className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                    <Input label="Açar adı *" placeholder="uyol-admin-backend" value={keyName} onChange={(e) => setKeyName(e.target.value)} required />
+                    <Input label="Müddət (gün)" type="number" min={1} value={keyDays} onChange={(e) => setKeyDays(e.target.value)} />
+                    <Button type="submit" variant="primary" isLoading={creatingKey}>
+                      <Plus className="h-4 w-4 mr-1" />
+                      API Açarı Yarat
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MAIL_API_KEY_SCOPES.map((sc) => {
+                      const on = keyScopes.includes(sc);
+                      return (
+                        <button
+                          key={sc}
+                          type="button"
+                          onClick={() => toggleArr(keyScopes, setKeyScopes, sc)}
+                          className={`px-2.5 py-1 rounded-[8px] text-xs font-mono border inline-flex items-center gap-1 ${
+                            on
+                              ? 'bg-[#DDF32C] border-[#DDF32C] text-[#1E1E1E] font-semibold'
+                              : 'border-[#E6E6E6] dark:border-[#333333] text-[#666666]'
+                          }`}
+                        >
+                          {on && <Check className="h-3 w-3" />}
+                          {sc}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </form>
+
+                <div className="space-y-2">
+                  {apiKeys.map((k) => (
+                    <div
+                      key={k.id}
+                      className="p-3.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {k.name} <span className="font-mono text-[#737373]">({k.key_prefix}...)</span>
+                        </p>
+                        <p className="text-[11px] font-mono text-[#737373]">Scopes: {k.scopes.join(', ')}</p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={async () => {
+                          await headlessMailApi.deleteApiKey(k.id);
+                          toast('success', 'API açarı ləğv edildi');
+                          await loadAll();
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                  {apiKeys.length === 0 && (
+                    <p className="text-xs text-[#737373] text-center py-4">API açarı yoxdur.</p>
                   )}
                 </div>
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Profil Şəkli
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      isLoading={isUploadingEditPhoto}
-                      onClick={() => editPhotoInputRef.current?.click()}
-                    >
-                      <Camera className="h-3.5 w-3.5 mr-1" />
-                      {editTarget.profilePictureUrl ? 'Dəyiş' : 'Yüklə'}
-                    </Button>
-                    {editTarget.profilePictureUrl && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        isLoading={isDeletingEditPhoto}
-                        onClick={handleDeleteEditPhoto}
-                        className="text-red-600 dark:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5 mr-1" />
-                        Sil
-                      </Button>
-                    )}
-                    <input
-                      ref={editPhotoInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      onChange={handleEditPhotoSelect}
-                      className="hidden"
-                    />
-                  </div>
-                </div>
-              </div>
+              </Card>
 
-              <div className="grid grid-cols-2 gap-3">
-                <Input
-                  label="Ad (istəyə bağlı)"
-                  value={editFirstName}
-                  onChange={(e) => setEditFirstName(e.target.value)}
-                />
-                <Input
-                  label="Soyad (istəyə bağlı)"
-                  value={editLastName}
-                  onChange={(e) => setEditLastName(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Rol
-                </label>
-                <select
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as 'ADMIN' | 'SUPER_ADMIN')}
-                  disabled={editTarget.email.toLowerCase() === currentUserEmail}
-                  className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-4 focus:ring-brand-500/20 focus:border-brand-500 disabled:opacity-60"
-                >
-                  <option value="ADMIN">ADMIN</option>
-                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-                </select>
-              </div>
-
-              {editTarget.email.toLowerCase() !== currentUserEmail && (
-                <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 cursor-pointer">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                      Admin Panel Girişi Aktivdir
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      Deaktiv edildikdə bu hesabla admin panelə giriş bağlanır.
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={editActive}
-                    onChange={(e) => setEditActive(e.target.checked)}
-                    className="h-4 w-4 accent-brand-600 rounded"
-                  />
-                </label>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="secondary" onClick={() => setEditTarget(null)}>
-                  Ləğv et
-                </Button>
-                <Button type="submit" isLoading={isSavingEdit}>
-                  Yadda Saxla
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Reset Password Modal */}
-      {pwTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            onClick={() => setPwTarget(null)}
-            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-          />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Şifrəni Yenilə
+              <Card className="p-6 space-y-3">
+                <h3 className="text-base font-semibold flex items-center gap-2">
+                  <Activity className="h-4 w-4" />
+                  Mail Sistem Audit Logları ({auditLogs.length})
                 </h3>
-                <p className="text-xs font-mono text-brand-600 dark:text-brand-400 mt-0.5">
-                  {pwTarget.email}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPwTarget(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
+                <div className="overflow-x-auto max-h-80 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#E6E6E6] dark:border-[#333333] uppercase text-[#737373]">
+                        <th className="py-2 pr-3">Tarix</th>
+                        <th className="py-2 pr-3">İcraçı</th>
+                        <th className="py-2 pr-3">Əməliyyat</th>
+                        <th className="py-2 pr-3">Resurs</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
+                      {auditLogs.map((l) => (
+                        <tr key={l.id}>
+                          <td className="py-2 pr-3 whitespace-nowrap text-[#737373]">{formatDate(l.created_at)}</td>
+                          <td className="py-2 pr-3">{l.actor_email || l.actor_type}</td>
+                          <td className="py-2 pr-3">
+                            <Badge variant="slate">{l.action}</Badge>
+                          </td>
+                          <td className="py-2 pr-3 font-mono text-[#666666]">
+                            {l.resource_type || '—'} {l.resource_id ? `(${l.resource_id.slice(0, 10)})` : ''}
+                          </td>
+                        </tr>
+                      ))}
+                      {auditLogs.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-6 text-center text-[#737373]">
+                            Audit qeydi yoxdur.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
             </div>
-
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Yeni şifrə
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setResetPw(generateStrongPassword())}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Güclü şifrə yarat
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type={showResetPw ? 'text' : 'password'}
-                    value={resetPw}
-                    onChange={(e) => setResetPw(e.target.value)}
-                    className="w-full px-4 py-2 pr-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-4 focus:ring-brand-500/20 focus:border-brand-500"
-                    required
-                  />
-                  <div className="absolute right-2.5 top-2 flex items-center gap-1">
-                    {resetPw && (
-                      <button
-                        type="button"
-                        onClick={() => copyText(resetPw, 'Şifrə')}
-                        className="p-1 text-slate-400 hover:text-brand-600"
-                      >
-                        <Copy className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setShowResetPw(!showResetPw)}
-                      className="p-1 text-slate-400 hover:text-slate-600"
-                    >
-                      {showResetPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
-                <p className="text-xs text-slate-400">
-                  Yeni şifrə həm mail.uyol.app, həm də admin.uyol.app girişi üçün dərhal yenilənəcək.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="secondary" onClick={() => setPwTarget(null)}>
-                  Ləğv et
-                </Button>
-                <Button type="submit" isLoading={isResettingPw}>
-                  Şifrəni Yenilə
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+          )}
+        </>
       )}
-
-      {/* Delete Confirmation */}
-      <ConfirmationModal
-        isOpen={Boolean(deleteTarget)}
-        title="Mail hesabını sil"
-        message={
-          deleteTarget
-            ? `${deleteTarget.email} mail hesabı və admin panel girişi silinəcək. Davam etmək istədiyinizə əminsiniz?`
-            : ''
-        }
-        onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
-        isConfirming={isDeleting}
-      />
     </div>
   );
 };

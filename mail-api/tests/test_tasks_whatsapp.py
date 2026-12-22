@@ -308,5 +308,31 @@ class AccountsHubSecurityTests(unittest.TestCase):
         self.assertFalse(has_admin_panel_access(reg_user))
 
 
+class HeadlessMailProxyTests(unittest.TestCase):
+    def test_valid_mail_server_urls(self):
+        from app.headless_mail_router import build_mail_server_upstream_url
+
+        self.assertEqual(
+            build_mail_server_upstream_url("api/v1/messages/send", base_url="https://mail.uyol.app"),
+            "https://mail.uyol.app/api/v1/messages/send",
+        )
+        self.assertEqual(
+            build_mail_server_upstream_url("/api/v1/admin/queue/flush", base_url="https://mail.uyol.app/"),
+            "https://mail.uyol.app/api/v1/admin/queue/flush",
+        )
+
+    def test_blocks_domains_and_traversal(self):
+        from fastapi import HTTPException
+        from app.headless_mail_router import build_mail_server_upstream_url
+
+        with self.assertRaises(HTTPException) as ctx:
+            build_mail_server_upstream_url("api/v1/domains")
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx2:
+            build_mail_server_upstream_url("api/v1/messages/../../etc/passwd")
+        self.assertEqual(ctx2.exception.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

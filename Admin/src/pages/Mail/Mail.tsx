@@ -1,52 +1,64 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Mail as MailIcon,
-  Inbox,
-  Send,
-  FileText,
-  Archive,
   AlertOctagon,
-  Trash2,
-  Folder,
-  PenSquare,
-  Search,
-  RefreshCw,
-  Star,
-  Paperclip,
-  Reply,
-  ReplyAll,
-  Forward,
-  MailOpen,
-  Download,
+  Archive,
+  ArrowLeft,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
-  KeyRound,
-  Users,
+  Clock,
+  Download,
+  FileCode2,
+  FileText,
+  Folder,
   FolderInput,
-  CheckSquare,
+  FolderPlus,
+  Forward,
+  Inbox,
+  Mail as MailIcon,
+  MailOpen,
+  Paperclip,
+  PenSquare,
+  Plus,
+  RefreshCw,
+  Reply,
+  ReplyAll,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
   Square,
-  ArrowLeft,
-  Lock,
-  Eye,
-  EyeOff,
+  Star,
+  Tag,
+  Trash2,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { useDebounce } from '../../hooks/useDebounce';
-import { mailApi } from '../../api/mail.api';
-import { MailFolder, MailMessageDetail, MailMessageSummary } from '../../types/mail';
+import {
+  createMailWebSocket,
+  extractMailError,
+  headlessMailApi,
+} from '../../api/headlessMail.api';
+import type {
+  HeadlessFolder,
+  HeadlessMessageDetail,
+  HeadlessMessageSummary,
+} from '../../types/headlessMail';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
-import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import Skeleton from '../../components/ui/Skeleton';
-import { ConfirmationModal } from '../../components/modal/ConfirmationModal';
 import { ComposeInitialData, ComposeModal } from './ComposeModal';
+import MailSettingsModal from './MailSettingsModal';
 
-function formatMailDate(iso: string): string {
+function formatMailDate(iso?: string | null): string {
+  if (!iso) return '';
   try {
     const d = new Date(iso);
     const now = new Date();
@@ -54,11 +66,8 @@ function formatMailDate(iso: string): string {
       d.getFullYear() === now.getFullYear() &&
       d.getMonth() === now.getMonth() &&
       d.getDate() === now.getDate();
-    if (sameDay) {
-      return d.toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
-    }
-    const sameYear = d.getFullYear() === now.getFullYear();
-    if (sameYear) {
+    if (sameDay) return d.toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
+    if (d.getFullYear() === now.getFullYear()) {
       return d.toLocaleDateString('az-AZ', { day: '2-digit', month: 'short' });
     }
     return d.toLocaleDateString('az-AZ', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -67,7 +76,8 @@ function formatMailDate(iso: string): string {
   }
 }
 
-function formatFullDate(iso: string): string {
+function formatFullDate(iso?: string | null): string {
+  if (!iso) return '—';
   try {
     return new Date(iso).toLocaleString('az-AZ', {
       year: 'numeric',
@@ -84,11 +94,12 @@ function formatFullDate(iso: string): string {
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function getFolderIcon(type: MailFolder['type']) {
-  switch (type) {
+function folderIcon(role?: HeadlessFolder['system_role']) {
+  switch (role) {
     case 'inbox':
       return Inbox;
     case 'sent':
@@ -106,6 +117,25 @@ function getFolderIcon(type: MailFolder['type']) {
   }
 }
 
+function folderDisplayName(f: HeadlessFolder): string {
+  switch (f.system_role) {
+    case 'inbox':
+      return 'Gələnlər';
+    case 'sent':
+      return 'Göndərilənlər';
+    case 'drafts':
+      return 'Qaralamalar';
+    case 'archive':
+      return 'Arxiv';
+    case 'spam':
+      return 'Spam';
+    case 'trash':
+      return 'Zibil qutusu';
+    default:
+      return f.name;
+  }
+}
+
 function buildSafeEmailSrcDoc(bodyHtml: string): string {
   return `<!DOCTYPE html>
 <html>
@@ -113,30 +143,11 @@ function buildSafeEmailSrcDoc(bodyHtml: string): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
-  body {
-    margin: 0;
-    padding: 16px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    font-size: 14px;
-    line-height: 1.6;
-    color: #1e293b;
-    background: #ffffff;
-    word-break: break-word;
-  }
+  body { margin: 0; padding: 16px; font-family: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 14px; line-height: 1.6; color: #333333; background: #ffffff; word-break: break-word; }
   img { max-width: 100%; height: auto; }
-  a { color: #7c3aed; }
-  blockquote {
-    margin: 12px 0;
-    padding-left: 12px;
-    border-left: 3px solid #cbd5e1;
-    color: #475569;
-  }
-  pre {
-    background: #f8fafc;
-    padding: 12px;
-    border-radius: 8px;
-    overflow-x: auto;
-  }
+  a { color: #1E1E1E; text-decoration: underline; }
+  blockquote { margin: 12px 0; padding-left: 12px; border-left: 3px solid #DDF32C; color: #555555; }
+  pre { background: #F2F2F7; padding: 12px; border-radius: 8px; overflow-x: auto; }
 </style>
 </head>
 <body>${bodyHtml}</body>
@@ -144,654 +155,865 @@ function buildSafeEmailSrcDoc(bodyHtml: string): string {
 }
 
 export const Mail: React.FC = () => {
-  const { user, isSuperAdmin, mailSession, mailEmail, setMailConnection } = useAuth();
+  const { accountsConnected, isSuperAdmin, user } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // Mailbox connection state (for legacy non-@uyol.app admin accounts or expired mail session)
-  const [connectEmail, setConnectEmail] = useState(
-    user?.email?.endsWith('@uyol.app') ? user.email : ''
-  );
-  const [connectPassword, setConnectPassword] = useState('');
-  const [showConnectPw, setShowConnectPw] = useState(false);
-  const [isConnecting, setIsConnecting] = useState(false);
+  const isMailAdmin =
+    isSuperAdmin || Boolean(user?.roles?.some((r) => ['UYOL_ADMIN', 'ERP_ADMIN', 'ADMIN'].includes(r)));
 
-  // Mail client state
-  const [activeFolder, setActiveFolder] = useState('INBOX');
+  const [selectedMailboxId, setSelectedMailboxId] = useState<string | undefined>(undefined);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | undefined>(undefined);
+  const [selectedLabelId, setSelectedLabelId] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 400);
-  const [filterMode, setFilterMode] = useState<'all' | 'unread' | 'starred'>('all');
-  const [selectedUid, setSelectedUid] = useState<string | null>(null);
-  const [checkedUids, setCheckedUids] = useState<string[]>([]);
+  const debouncedSearch = useDebounce(search, 350);
+  const [filterMode, setFilterMode] = useState<'all' | 'unread' | 'starred' | 'attachments'>('all');
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [moveDropdownOpen, setMoveDropdownOpen] = useState(false);
+
+  // Folder / Label creation popovers
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [addingLabel, setAddingLabel] = useState(false);
+  const [newLabelName, setNewLabelName] = useState('');
+  const [newLabelColor, setNewLabelColor] = useState('#DDF32C');
 
   // Modals
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeInitial, setComposeInitial] = useState<ComposeInitialData | null>(null);
-  const [emptyTrashModalOpen, setEmptyTrashModalOpen] = useState(false);
-  const [isEmptyingTrash, setIsEmptyingTrash] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Change own password modal
-  const [pwModalOpen, setPwModalOpen] = useState(false);
-  const [curPw, setCurPw] = useState('');
-  const [newPw, setNewPw] = useState('');
-  const [confirmPw, setConfirmPw] = useState('');
-  const [isChangingPw, setIsChangingPw] = useState(false);
+  // Real-time WebSocket indicator
+  const [wsLive, setWsLive] = useState(false);
+  const wsRef = useRef<WebSocket | null>(null);
 
-  const hasMailSession = Boolean(mailSession);
-
-  // Folders query
-  const {
-    data: foldersData,
-    isLoading: foldersLoading,
-    error: foldersError,
-    refetch: refetchFolders,
-  } = useQuery({
-    queryKey: ['mail-folders', mailEmail],
-    queryFn: () => mailApi.getFolders(),
-    enabled: hasMailSession,
-    refetchInterval: 45000,
+  // 1. Accessible Mailboxes (Personal + Shared)
+  const { data: healthData } = useQuery({
+    queryKey: ['headless-mail-health'],
+    queryFn: () => headlessMailApi.getHealth(),
+    staleTime: 60000,
     retry: false,
   });
 
-  const folders = foldersData?.folders || [];
-  const activeFolderObj = useMemo(
-    () => folders.find((f) => f.name === activeFolder),
-    [folders, activeFolder]
-  );
+  const {
+    data: mailboxes = [],
+    isLoading: mailboxesLoading,
+    refetch: refetchMailboxes,
+  } = useQuery({
+    queryKey: ['headless-mailboxes'],
+    queryFn: () => headlessMailApi.listMailboxes(),
+    enabled: accountsConnected,
+    retry: false,
+  });
 
-  // Messages list query
+  const activeAccessible = useMemo(() => {
+    if (!mailboxes.length) return null;
+    if (selectedMailboxId) {
+      return mailboxes.find((m) => m.mailbox.id === selectedMailboxId) || mailboxes[0];
+    }
+    return mailboxes[0];
+  }, [mailboxes, selectedMailboxId]);
+
+  const activeMailboxId = activeAccessible?.mailbox.id;
+
+  // 2. Folders & Labels for active mailbox
+  const {
+    data: folders = [],
+    isLoading: foldersLoading,
+    refetch: refetchFolders,
+  } = useQuery({
+    queryKey: ['headless-mail-folders', activeMailboxId],
+    queryFn: () => headlessMailApi.listFolders(activeMailboxId),
+    enabled: accountsConnected && Boolean(activeMailboxId),
+    refetchInterval: 45000,
+  });
+
+  const { data: labels = [], refetch: refetchLabels } = useQuery({
+    queryKey: ['headless-mail-labels', activeMailboxId],
+    queryFn: () => headlessMailApi.listLabels(activeMailboxId),
+    enabled: accountsConnected && Boolean(activeMailboxId),
+  });
+
+  const activeFolder = useMemo(() => {
+    if (!folders.length) return null;
+    if (selectedFolderId) {
+      return folders.find((f) => f.id === selectedFolderId) || folders[0];
+    }
+    return folders.find((f) => f.system_role === 'inbox') || folders[0];
+  }, [folders, selectedFolderId]);
+
+  // 3. Messages List
   const {
     data: listData,
     isLoading: listLoading,
     isFetching: listFetching,
     refetch: refetchMessages,
   } = useQuery({
-    queryKey: ['mail-messages', mailEmail, activeFolder, page, debouncedSearch, filterMode],
+    queryKey: [
+      'headless-mail-messages',
+      activeMailboxId,
+      activeFolder?.id,
+      selectedLabelId,
+      page,
+      debouncedSearch,
+      filterMode,
+    ],
     queryFn: () =>
-      mailApi.getMessages({
-        folder: activeFolder,
+      headlessMailApi.listMessages({
+        mailbox_id: activeMailboxId,
+        folder_id: selectedLabelId ? undefined : activeFolder?.id,
+        label_id: selectedLabelId,
+        q: debouncedSearch || undefined,
+        is_read: filterMode === 'unread' ? false : undefined,
+        is_starred: filterMode === 'starred' ? true : undefined,
+        has_attachments: filterMode === 'attachments' ? true : undefined,
         page,
-        pageSize: 25,
-        search: debouncedSearch,
-        filter: filterMode,
+        page_size: 25,
       }),
-    enabled: hasMailSession && !foldersError,
+    enabled: accountsConnected && Boolean(activeMailboxId) && Boolean(activeFolder?.id || selectedLabelId),
     placeholderData: (prev) => prev,
-    retry: false,
   });
 
-  const messages = listData?.messages || [];
+  const messages = listData?.items || [];
 
-  // Selected message detail query
-  const {
-    data: selectedMessage,
-    isLoading: detailLoading,
-  } = useQuery({
-    queryKey: ['mail-message', mailEmail, activeFolder, selectedUid],
+  // 4. Selected Message Detail + Full Thread
+  const { data: selectedMessage, isLoading: detailLoading } = useQuery({
+    queryKey: ['headless-mail-message', activeMailboxId, selectedMessageId],
     queryFn: async () => {
-      const detail = await mailApi.getMessage(selectedUid!, activeFolder, true);
-      // Refresh unread badge counts & list seen state silently
-      queryClient.invalidateQueries({ queryKey: ['mail-folders'] });
-      queryClient.setQueryData(
-        ['mail-messages', mailEmail, activeFolder, page, debouncedSearch, filterMode],
-        (old: any) => {
-          if (!old?.messages) return old;
-          return {
-            ...old,
-            messages: old.messages.map((m: MailMessageSummary) =>
-              m.uid === selectedUid ? { ...m, seen: true } : m
-            ),
-          };
-        }
-      );
+      const detail = await headlessMailApi.getMessage(selectedMessageId!, activeMailboxId, true);
+      queryClient.invalidateQueries({ queryKey: ['headless-mail-folders'] });
       return detail;
     },
-    enabled: hasMailSession && Boolean(selectedUid),
-    retry: false,
+    enabled: accountsConnected && Boolean(activeMailboxId) && Boolean(selectedMessageId),
   });
 
-  const handleConnectMailbox = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsConnecting(true);
-    try {
-      const res = await mailApi.connectMailbox(connectEmail.trim(), connectPassword);
-      setMailConnection(res.mailSession, res.mailEmail);
-      setConnectPassword('');
-      toast('success', `${res.mailEmail} poçt qutusuna qoşuldunuz`);
-      queryClient.invalidateQueries({ queryKey: ['mail-folders'] });
-      queryClient.invalidateQueries({ queryKey: ['mail-messages'] });
-    } catch (err: any) {
-      toast(
-        'error',
-        err.response?.data?.message || err.response?.data?.detail || 'Poçt qutusuna qoşulma alınmadı'
-      );
-    } finally {
-      setIsConnecting(false);
-    }
-  };
+  const { data: threadMessages = [] } = useQuery({
+    queryKey: ['headless-mail-thread', activeMailboxId, selectedMessage?.thread_id],
+    queryFn: () => headlessMailApi.getThread(selectedMessage!.thread_id!, activeMailboxId),
+    enabled: accountsConnected && Boolean(activeMailboxId) && Boolean(selectedMessage?.thread_id),
+  });
 
-  const refreshAll = () => {
-    refetchFolders();
-    refetchMessages();
-    if (selectedUid) {
-      queryClient.invalidateQueries({ queryKey: ['mail-message', mailEmail, activeFolder, selectedUid] });
-    }
-  };
+  // 5. Real-time WebSocket (wss://mail.uyol.app/api/v1/ws)
+  useEffect(() => {
+    if (!accountsConnected || !activeMailboxId) return;
+    let alive = true;
+    let reconnectTimer: number | null = null;
 
-  const handleSelectFolder = (folderName: string) => {
-    setActiveFolder(folderName);
-    setPage(1);
-    setSelectedUid(null);
-    setCheckedUids([]);
-    setMoveDropdownOpen(false);
-  };
+    const connect = () => {
+      const ws = createMailWebSocket(activeMailboxId);
+      if (!ws) return;
+      wsRef.current = ws;
 
-  const toggleCheck = (uid: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setCheckedUids((prev) =>
-      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
-    );
-  };
+      ws.onopen = () => {
+        if (alive) setWsLive(true);
+      };
+      ws.onmessage = (evt) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          if (payload.event === 'message.received') {
+            toast('info', `Yeni məktub: ${payload.subject || 'Gələnlər qutusu yeniləndi'}`);
+            queryClient.invalidateQueries({ queryKey: ['headless-mail-messages'] });
+            queryClient.invalidateQueries({ queryKey: ['headless-mail-folders'] });
+          } else if (payload.event === 'message.sent' || payload.event === 'message.updated') {
+            queryClient.invalidateQueries({ queryKey: ['headless-mail-messages'] });
+            queryClient.invalidateQueries({ queryKey: ['headless-mail-folders'] });
+          }
+        } catch {
+          // ignore ping frames
+        }
+      };
+      ws.onclose = () => {
+        if (!alive) return;
+        setWsLive(false);
+        reconnectTimer = window.setTimeout(connect, 10000);
+      };
+      ws.onerror = () => {
+        ws.close();
+      };
+    };
 
-  const toggleSelectAll = () => {
-    if (checkedUids.length === messages.length && messages.length > 0) {
-      setCheckedUids([]);
-    } else {
-      setCheckedUids(messages.map((m) => m.uid));
-    }
-  };
+    connect();
+    return () => {
+      alive = false;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      wsRef.current?.close();
+    };
+  }, [accountsConnected, activeMailboxId, queryClient, toast]);
 
-  const handleToggleStar = async (msg: MailMessageSummary | MailMessageDetail, e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    try {
-      await mailApi.updateFlags(msg.uid, { folder: activeFolder, flagged: !msg.flagged });
-      refreshAll();
-    } catch {
-      toast('error', 'Ulduz statusu yenilənmədi');
-    }
-  };
-
-  const handleMarkSeen = async (uids: string[], seen: boolean) => {
-    if (uids.length === 0) return;
-    try {
-      await mailApi.bulkFlags({ folder: activeFolder, uids, seen });
-      toast('success', seen ? 'Oxunmuş kimi işarələndi' : 'Oxunmamış kimi işarələndi');
-      setCheckedUids([]);
-      refreshAll();
-    } catch {
-      toast('error', 'Əməliyyat uğursuz oldu');
-    }
-  };
-
-  const handleDelete = async (uids: string[]) => {
-    if (uids.length === 0) return;
-    const isTrash = activeFolderObj?.type === 'trash';
-    try {
-      await mailApi.deleteMessages({ folder: activeFolder, uids, permanent: isTrash });
-      toast('success', isTrash ? 'Məktub həmişəlik silindi' : 'Zibil qutusuna köçürüldü');
-      if (selectedUid && uids.includes(selectedUid)) {
-        setSelectedUid(null);
-      }
-      setCheckedUids([]);
-      refreshAll();
-    } catch {
-      toast('error', 'Silinmə zamanı xəta baş verdi');
-    }
-  };
-
-  const handleMove = async (uids: string[], targetFolder: string) => {
-    if (uids.length === 0) return;
-    try {
-      await mailApi.moveMessages({ sourceFolder: activeFolder, targetFolder, uids });
-      toast('success', 'Məktub köçürüldü');
-      if (selectedUid && uids.includes(selectedUid)) {
-        setSelectedUid(null);
-      }
-      setCheckedUids([]);
-      setMoveDropdownOpen(false);
-      refreshAll();
-    } catch {
-      toast('error', 'Köçürmə uğursuz oldu');
-    }
-  };
-
-  const handleEmptyTrash = async () => {
-    setIsEmptyingTrash(true);
-    try {
-      const res = await mailApi.emptyTrash();
-      toast('success', `Zibil qutusu təmizləndi (${res.deleted} məktub silindi)`);
-      setEmptyTrashModalOpen(false);
-      setSelectedUid(null);
-      setCheckedUids([]);
-      refreshAll();
-    } catch {
-      toast('error', 'Zibil qutusu təmizlənmədi');
-    } finally {
-      setIsEmptyingTrash(false);
-    }
-  };
-
-  const openComposeNew = () => {
-    setComposeInitial({ mode: 'new' });
-    setComposeOpen(true);
-  };
-
-  const openReply = (detail: MailMessageDetail, replyAll: boolean) => {
-    const replyTarget =
-      detail.replyTo?.[0]?.email || detail.from.email || '';
-    const ccEmails = replyAll
-      ? [...detail.to, ...detail.cc]
-          .map((a) => a.email)
-          .filter((em) => em && em.toLowerCase() !== (mailEmail || '').toLowerCase() && em.toLowerCase() !== replyTarget.toLowerCase())
-      : [];
-    const subj = detail.subject.toLowerCase().startsWith('re:')
-      ? detail.subject
-      : `Re: ${detail.subject}`;
-    const quoted = `<br/><br/><div style="border-left:3px solid #cbd5e1;padding-left:12px;color:#64748b;">
-      <p style="font-size:12px;margin:0 0 8px 0;"><strong>${detail.from.name} &lt;${detail.from.email}&gt;</strong> — ${formatFullDate(detail.date)}:</p>
-      ${detail.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit;">${detail.bodyText}</pre>`}
-    </div>`;
-    setComposeInitial({
-      mode: replyAll ? 'replyAll' : 'reply',
-      to: replyTarget,
-      cc: ccEmails.join(', '),
-      subject: subj,
-      bodyHtml: quoted,
-      inReplyTo: detail.messageId,
-      references: [detail.references, detail.messageId].filter(Boolean).join(' '),
-    });
-    setComposeOpen(true);
-  };
-
-  const openForward = (detail: MailMessageDetail) => {
-    const subj = detail.subject.toLowerCase().startsWith('fwd:')
-      ? detail.subject
-      : `Fwd: ${detail.subject}`;
-    const forwarded = `<br/><br/><div style="border-left:3px solid #cbd5e1;padding-left:12px;color:#64748b;">
-      <p style="font-size:12px;margin:0 0 8px 0;">
-        ---------- Yönləndirilmiş məktub ----------<br/>
-        <strong>Kimdən:</strong> ${detail.from.name} &lt;${detail.from.email}&gt;<br/>
-        <strong>Tarix:</strong> ${formatFullDate(detail.date)}<br/>
-        <strong>Mövzu:</strong> ${detail.subject}
-      </p>
-      ${detail.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit;">${detail.bodyText}</pre>`}
-    </div>`;
-    setComposeInitial({
-      mode: 'forward',
-      to: '',
-      subject: subj,
-      bodyHtml: forwarded,
-    });
-    setComposeOpen(true);
-  };
-
-  const openDraftForEdit = (detail: MailMessageDetail) => {
-    setComposeInitial({
-      mode: 'draft',
-      to: detail.to.map((a) => a.email).join(', '),
-      cc: detail.cc.map((a) => a.email).join(', '),
-      subject: detail.subject === '(Mövzusuz)' ? '' : detail.subject,
-      bodyHtml: detail.bodyHtml || detail.bodyText.replace(/\n/g, '<br/>'),
-      draftUid: detail.uid,
-    });
-    setComposeOpen(true);
-  };
-
-  const handleChangeOwnPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPw.length < 6) {
-      toast('error', 'Yeni şifrə ən azı 6 simvol olmalıdır');
-      return;
-    }
-    if (newPw !== confirmPw) {
-      toast('error', 'Yeni şifrələr uyğun gəlmir');
-      return;
-    }
-    setIsChangingPw(true);
-    try {
-      const res = await mailApi.changeOwnPassword(curPw, newPw);
-      if (res.mailSession && mailEmail) {
-        setMailConnection(res.mailSession, mailEmail);
-      }
-      toast('success', res.message || 'Şifrə yeniləndi');
-      setPwModalOpen(false);
-      setCurPw('');
-      setNewPw('');
-      setConfirmPw('');
-    } catch (err: any) {
-      toast('error', err.response?.data?.message || err.response?.data?.detail || 'Şifrə dəyişdirilmədi');
-    } finally {
-      setIsChangingPw(false);
-    }
-  };
-
-  const needsMailboxAuth = !hasMailSession || Boolean((foldersError as any)?.response?.status === 401 || (foldersError as any)?.response?.status === 428);
-
-  if (needsMailboxAuth) {
+  // Not signed into accounts.uyol.app yet -> clean 1-click prompt
+  if (!accountsConnected) {
     return (
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50">
-              UYOL Mail (Poçt)
-            </h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Korporativ @uyol.app e-poçt qutunuza qoşularaq məktubları idarə edin.
-            </p>
+      <div className="max-w-lg mx-auto py-12">
+        <Card className="p-8 text-center space-y-4">
+          <div className="h-14 w-14 rounded-2xl bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center mx-auto">
+            <MailIcon className="h-7 w-7" />
           </div>
-          {isSuperAdmin && (
-            <Button onClick={() => navigate('/mail/accounts')}>
-              <Users className="h-4 w-4 mr-2" />
-              Mail Hesablarını İdarə Et
+          <h3 className="text-xl font-bold text-[#333333] dark:text-[#F2F2F2]">
+            mail.uyol.app üçün Mərkəzi Hesab Qoşulması Lazımdır
+          </h3>
+          <p className="text-sm text-[#666666] dark:text-[#B5B5B5] leading-relaxed">
+            Yeni <strong>U-Yol Headless Mail Server</strong> birbaşa{' '}
+            <code className="px-1.5 py-0.5 rounded bg-[#F2F2F7] dark:bg-[#1E1E1E] text-xs">
+              accounts.uyol.app
+            </code>{' '}
+            tokeni ilə işləyir. Əlavə mail şifrəsi yazmadan poçt qutunuzu açmaq üçün Mərkəzi Hesablar bölməsindən qoşulun (və ya çıxıb yenidən daxil olun).
+          </p>
+          <div className="flex justify-center gap-2 pt-2">
+            <Button variant="primary" onClick={() => navigate('/admin/accounts')}>
+              accounts.uyol.app-a Qoşul
             </Button>
-          )}
-        </div>
-
-        <div className="max-w-md mx-auto pt-4">
-          <Card className="p-7 space-y-5">
-            <div className="text-center space-y-2">
-              <div className="h-12 w-12 rounded-2xl bg-brand-100 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center mx-auto">
-                <MailIcon className="h-6 w-6" />
-              </div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Poçt Qutusuna Qoşul
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                @uyol.app hesabınızla daxil olduqda poçt qutunuz avtomatik açılır. Hazırkı sessiya üçün poçt məlumatlarınızı daxil edin.
-              </p>
-            </div>
-
-            <form onSubmit={handleConnectMailbox} className="space-y-4">
-              <Input
-                label="E-poçt ünvanı"
-                type="email"
-                placeholder="admin@uyol.app"
-                value={connectEmail}
-                onChange={(e) => setConnectEmail(e.target.value)}
-                required
-              />
-              <div className="relative">
-                <Input
-                  label="Poçt şifrəsi"
-                  type={showConnectPw ? 'text' : 'password'}
-                  placeholder="••••••"
-                  value={connectPassword}
-                  onChange={(e) => setConnectPassword(e.target.value)}
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConnectPw(!showConnectPw)}
-                  className="absolute right-3.5 top-[34px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                >
-                  {showConnectPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              <Button type="submit" className="w-full" isLoading={isConnecting}>
-                <Lock className="h-4 w-4 mr-2" />
-                Poçt Qutusunu Aç
-              </Button>
-            </form>
-          </Card>
-        </div>
+          </div>
+        </Card>
       </div>
     );
   }
 
+  const refreshAll = () => {
+    void refetchMailboxes();
+    void refetchFolders();
+    void refetchLabels();
+    void refetchMessages();
+  };
+
+  const handleToggleStar = async (msg: HeadlessMessageSummary, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await headlessMailApi.updateMessage(msg.id, { is_starred: !msg.is_starred }, activeMailboxId);
+      void refetchMessages();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleToggleRead = async (msg: HeadlessMessageSummary | HeadlessMessageDetail) => {
+    try {
+      await headlessMailApi.updateMessage(msg.id, { is_read: !msg.is_read }, activeMailboxId);
+      void refetchMessages();
+      void refetchFolders();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleDeleteMsg = async (msgId: string, permanent = false) => {
+    try {
+      await headlessMailApi.deleteMessage(msgId, activeMailboxId, permanent);
+      toast('success', permanent ? 'Məktub birdəfəlik silindi' : 'Məktub Zibil qutusuna köçürüldü');
+      if (selectedMessageId === msgId) setSelectedMessageId(null);
+      void refetchMessages();
+      void refetchFolders();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleMoveToRole = async (msgId: string, role: string) => {
+    try {
+      await headlessMailApi.updateMessage(msgId, { folder_role: role }, activeMailboxId);
+      toast('success', 'Məktub köçürüldü');
+      if (selectedMessageId === msgId) setSelectedMessageId(null);
+      void refetchMessages();
+      void refetchFolders();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleSnooze = async (msgId: string, hours: number) => {
+    try {
+      const until = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+      await headlessMailApi.updateMessage(msgId, { snoozed_until: until }, activeMailboxId);
+      toast('success', `Məktub ${hours} saat təxirə salındı (snooze)`);
+      void refetchMessages();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleToggleLabelOnMsg = async (msg: HeadlessMessageDetail, labelId: string) => {
+    const has = msg.labels.some((l) => l.id === labelId);
+    try {
+      await headlessMailApi.updateMessage(
+        msg.id,
+        has ? { remove_label_ids: [labelId] } : { add_label_ids: [labelId] },
+        activeMailboxId,
+      );
+      queryClient.invalidateQueries({ queryKey: ['headless-mail-message', activeMailboxId, msg.id] });
+      void refetchMessages();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleBulk = async (
+    action: 'mark_read' | 'mark_unread' | 'star' | 'delete' | 'permanent_delete' | 'move',
+    targetFolderId?: string,
+  ) => {
+    if (!checkedIds.length) return;
+    try {
+      await headlessMailApi.bulkAction({
+        mailbox_id: activeMailboxId,
+        message_ids: checkedIds,
+        action,
+        folder_id: targetFolderId,
+      });
+      setCheckedIds([]);
+      setMoveDropdownOpen(false);
+      toast('success', 'Toplu əməliyyat tamamlandı');
+      void refetchMessages();
+      void refetchFolders();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+    try {
+      await headlessMailApi.createFolder(newFolderName.trim(), activeMailboxId);
+      setNewFolderName('');
+      setAddingFolder(false);
+      toast('success', 'Yeni qovluq yaradıldı');
+      void refetchFolders();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleDeleteFolder = async (f: HeadlessFolder, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!window.confirm(`"${f.name}" qovluğunu silmək istədiyinizə əminsiniz?`)) return;
+    try {
+      await headlessMailApi.deleteFolder(f.id, activeMailboxId);
+      if (selectedFolderId === f.id) setSelectedFolderId(undefined);
+      toast('success', 'Qovluq silindi');
+      void refetchFolders();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleCreateLabel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newLabelName.trim()) return;
+    try {
+      await headlessMailApi.createLabel(newLabelName.trim(), newLabelColor, activeMailboxId);
+      setNewLabelName('');
+      setAddingLabel(false);
+      toast('success', 'Yeni etiket yaradıldı');
+      void refetchLabels();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleDeleteLabel = async (labelId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await headlessMailApi.deleteLabel(labelId, activeMailboxId);
+      if (selectedLabelId === labelId) setSelectedLabelId(undefined);
+      void refetchLabels();
+    } catch (err) {
+      toast('error', extractMailError(err));
+    }
+  };
+
+  const handleDownloadAttachment = async (attId: string, filename: string) => {
+    try {
+      const blob = await headlessMailApi.downloadAttachment(attId, activeMailboxId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast('error', extractMailError(err, 'Fayl endirilmədi'));
+    }
+  };
+
+  const handleDownloadRaw = async (msgId: string, subject: string) => {
+    try {
+      const blob = await headlessMailApi.downloadRawEml(msgId, activeMailboxId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(subject || 'message').slice(0, 40)}.eml`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast('error', extractMailError(err, '.eml yüklənmədi'));
+    }
+  };
+
+  const openReply = (msg: HeadlessMessageDetail, all = false) => {
+    const toAddr = msg.reply_to || msg.from_address;
+    const ccAddrs = all
+      ? [
+          ...(msg.to_addresses || []).map((r) => r.address),
+          ...(msg.cc_addresses || []).map((r) => r.address),
+        ].filter((a) => a && a !== activeAccessible?.mailbox.address && a !== toAddr)
+      : [];
+    setComposeInitial({
+      to: toAddr,
+      cc: ccAddrs.join(', '),
+      subject: msg.subject?.toLowerCase().startsWith('re:') ? msg.subject : `Re: ${msg.subject || ''}`,
+      bodyText: `\n\n--- ${formatFullDate(msg.received_at || msg.sent_at)} · ${msg.from_address} ---\n${msg.body_text || ''}`,
+      inReplyTo: msg.rfc_message_id || undefined,
+      references: [msg.references_header, msg.rfc_message_id].filter(Boolean).join(' ') || undefined,
+    });
+    setComposeOpen(true);
+  };
+
+  const openForward = (msg: HeadlessMessageDetail) => {
+    setComposeInitial({
+      subject: msg.subject?.toLowerCase().startsWith('fwd:') ? msg.subject : `Fwd: ${msg.subject || ''}`,
+      bodyText: `\n\n---------- Yönləndirilmiş məktub ----------\nKimdən: ${msg.from_address}\nTarix: ${formatFullDate(msg.received_at || msg.sent_at)}\nMövzu: ${msg.subject}\n\n${msg.body_text || ''}`,
+    });
+    setComposeOpen(true);
+  };
+
+  const openEditDraft = (msg: HeadlessMessageDetail) => {
+    setComposeInitial({
+      draftId: msg.id,
+      to: (msg.to_addresses || []).map((r) => r.address).join(', '),
+      cc: (msg.cc_addresses || []).map((r) => r.address).join(', '),
+      bcc: (msg.bcc_addresses || []).map((r) => r.address).join(', '),
+      subject: msg.subject || '',
+      bodyText: msg.body_text || '',
+      scheduledAt: msg.scheduled_at || undefined,
+      existingAttachments: msg.attachments || [],
+    });
+    setComposeOpen(true);
+  };
+
+  const quotaPct = activeAccessible?.mailbox.quota_bytes
+    ? Math.min(100, Math.round((activeAccessible.mailbox.used_bytes / activeAccessible.mailbox.quota_bytes) * 100))
+    : 0;
+  const totalPages = Math.max(1, Math.ceil((listData?.total || 0) / 25));
+
   return (
     <div className="space-y-4">
-      {/* Top Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50">
-              UYOL Mail
-            </h2>
-            <Badge variant="info">{mailEmail || foldersData?.email}</Badge>
+      {/* Top Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="h-9 w-9 rounded-[10px] bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center">
+            <MailIcon className="h-4.5 w-4.5" />
           </div>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Korporativ poçt qutusu — mail.uyol.app ilə canlı inteqrasiya.
-          </p>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-[#333333] dark:text-[#F2F2F2]">
+                Korporativ Poçt
+              </h2>
+              <Badge variant={wsLive ? 'success' : 'slate'}>
+                {wsLive ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Wifi className="h-3 w-3" /> Canlı
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <WifiOff className="h-3 w-3" /> Gözləyir
+                  </span>
+                )}
+              </Badge>
+            </div>
+            <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
+              {activeAccessible?.mailbox.address || 'Poçt qutusu yüklənir...'}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setPwModalOpen(true)}>
-            <KeyRound className="h-4 w-4 mr-1.5" />
-            Şifrəni Dəyiş
-          </Button>
-          {isSuperAdmin && (
-            <Button variant="outline" size="sm" onClick={() => navigate('/mail/accounts')}>
-              <Users className="h-4 w-4 mr-1.5" />
-              Mail Hesabları
+
+        <div className="flex flex-wrap items-center gap-2">
+          {isMailAdmin && (
+            <Button variant="secondary" size="sm" onClick={() => navigate('/mail/accounts')}>
+              <Settings className="h-4 w-4 mr-1.5" />
+              Mail İdarəetmə Mərkəzi
             </Button>
           )}
-          <Button size="sm" onClick={openComposeNew}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setSettingsOpen(true)}
+            disabled={!activeAccessible}
+          >
+            <Settings className="h-4 w-4 mr-1.5" />
+            Qutu Ayarları
+          </Button>
+          <Button variant="secondary" size="sm" onClick={refreshAll} isLoading={listFetching}>
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!activeAccessible}
+            onClick={() => {
+              setComposeInitial(null);
+              setComposeOpen(true);
+            }}
+          >
             <PenSquare className="h-4 w-4 mr-1.5" />
             Yeni Məktub
           </Button>
         </div>
       </div>
 
-      {/* Main 3-Pane Webmail Workspace */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden flex flex-col lg:flex-row h-[calc(100vh-195px)] min-h-[560px]">
-        {/* Pane 1: Folders Rail */}
-        <aside className="w-full lg:w-56 xl:w-60 border-b lg:border-b-0 lg:border-r border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col shrink-0">
-          <div className="p-3 hidden lg:block space-y-2">
-            <Button className="w-full py-2.5" onClick={openComposeNew}>
-              <PenSquare className="h-4 w-4 mr-2" />
-              Yeni Məktub
-            </Button>
-            {isSuperAdmin && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => navigate('/mail/accounts')}
+      {/* Main 3-Pane Webmail Layout */}
+      <Card className="p-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[70vh]">
+        {/* LEFT PANE: Mailbox Switcher, Folders & Labels */}
+        <div className="lg:col-span-3 xl:col-span-2 border-b lg:border-b-0 lg:border-r border-[#E6E6E6] dark:border-[#333333] p-3.5 space-y-4 bg-[#F2F2F7]/50 dark:bg-[#1E1E1E]/40">
+          {/* Mailbox Switcher */}
+          {mailboxes.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
+                Poçt Qutusu ({mailboxes.length})
+              </label>
+              <select
+                value={activeMailboxId || ''}
+                onChange={(e) => {
+                  setSelectedMailboxId(e.target.value);
+                  setSelectedFolderId(undefined);
+                  setSelectedLabelId(undefined);
+                  setSelectedMessageId(null);
+                  setPage(1);
+                }}
+                className="w-full h-9 px-2.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#262626] text-xs font-medium"
               >
-                Mail Hesabları
-              </Button>
-            )}
-          </div>
-
-          <nav className="flex lg:flex-col gap-1 px-2.5 py-2 overflow-x-auto lg:overflow-y-auto flex-1">
-            {foldersLoading ? (
-              <div className="space-y-2 p-2 w-full">
-                <Skeleton className="h-8 w-full" />
-                <Skeleton className="h-8 w-full" />
-                <Skeleton className="h-8 w-full" />
-                <Skeleton className="h-8 w-full" />
-              </div>
-            ) : (
-              folders.map((folder) => {
-                const Icon = getFolderIcon(folder.type);
-                const isActive = folder.name === activeFolder;
-                return (
-                  <button
-                    key={folder.name}
-                    type="button"
-                    onClick={() => handleSelectFolder(folder.name)}
-                    className={`flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-all ${
-                      isActive
-                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-850 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon
-                        className={`h-4 w-4 shrink-0 ${
-                          isActive ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'
-                        }`}
-                      />
-                      <span className="truncate">{folder.displayName}</span>
-                    </span>
-                    {folder.unread > 0 ? (
-                      <span className="ml-2 px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#DDF32C] text-[#1E1E1E]">
-                        {folder.unread}
-                      </span>
-                    ) : folder.total > 0 ? (
-                      <span className="ml-2 text-xs text-slate-400">{folder.total}</span>
-                    ) : null}
-                  </button>
-                );
-              })
-            )}
-          </nav>
-
-          {/* Bottom Trash Action */}
-          {activeFolderObj?.type === 'trash' && (activeFolderObj.total > 0) && (
-            <div className="p-3 border-t border-slate-200/70 dark:border-slate-800 hidden lg:block">
-              <Button
-                variant="danger"
-                size="sm"
-                className="w-full"
-                onClick={() => setEmptyTrashModalOpen(true)}
-              >
-                <Trash2 className="h-3.5 w-3.5 mr-1.5" />
-                Zibil qutusunu boşalt
-              </Button>
-            </div>
-          )}
-        </aside>
-
-        {/* Pane 2: Message List */}
-        <section
-          className={`w-full lg:w-[360px] xl:w-[400px] border-r border-slate-200/70 dark:border-slate-800 flex flex-col min-h-0 shrink-0 ${
-            selectedUid ? 'hidden lg:flex' : 'flex'
-          }`}
-        >
-          {/* Search + Filters */}
-          <div className="p-3 border-b border-slate-200/70 dark:border-slate-800 space-y-2.5">
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Məktublarda axtar..."
-                  className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={refreshAll}
-                className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-brand-600 hover:bg-slate-50 dark:hover:bg-slate-850 transition-colors"
-                title="Yenilə"
-              >
-                <RefreshCw className={`h-4 w-4 ${listFetching ? 'animate-spin text-brand-600' : ''}`} />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={toggleSelectAll}
-                  className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                  title="Hamısını seç"
-                >
-                  {checkedUids.length > 0 && checkedUids.length === messages.length ? (
-                    <CheckSquare className="h-4 w-4 text-brand-600" />
-                  ) : (
-                    <Square className="h-4 w-4" />
-                  )}
-                </button>
-                {(['all', 'unread', 'starred'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => {
-                      setFilterMode(mode);
-                      setPage(1);
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                      filterMode === mode
-                        ? 'bg-[#DDF32C] text-[#1E1E1E]'
-                        : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {mode === 'all' ? 'Hamısı' : mode === 'unread' ? 'Oxunmamış' : 'Ulduzlu'}
-                  </button>
+                {mailboxes.map((m) => (
+                  <option key={m.mailbox.id} value={m.mailbox.id}>
+                    {m.mailbox.address} {m.mailbox.mailbox_type === 'shared' ? '(Paylaşılan)' : ''}
+                  </option>
                 ))}
-              </div>
-
-              {checkedUids.length > 0 && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleMarkSeen(checkedUids, true)}
-                    className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                    title="Oxunmuş et"
-                  >
-                    <MailOpen className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(checkedUids)}
-                    className="p-1.5 rounded-md text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
-                    title="Sil"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+              </select>
+              {activeAccessible && (
+                <div className="space-y-1 pt-0.5">
+                  <div className="h-1.5 rounded-full bg-[#E6E6E6] dark:bg-[#333333] overflow-hidden">
+                    <div className="h-full bg-[#DDF32C]" style={{ width: `${quotaPct}%` }} />
+                  </div>
+                  <p className="text-[10px] text-[#737373] flex justify-between">
+                    <span>{formatSize(activeAccessible.mailbox.used_bytes)}</span>
+                    <span>{formatSize(activeAccessible.mailbox.quota_bytes)}</span>
+                  </p>
                 </div>
               )}
             </div>
+          )}
+
+          {/* Folders */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
+                Qovluqlar
+              </span>
+              <button
+                type="button"
+                title="Yeni qovluq"
+                onClick={() => setAddingFolder((v) => !v)}
+                className="p-0.5 rounded hover:bg-[#E6E6E6] dark:hover:bg-[#333333]"
+              >
+                <FolderPlus className="h-3.5 w-3.5 text-[#666666]" />
+              </button>
+            </div>
+
+            {addingFolder && (
+              <form onSubmit={handleCreateFolder} className="flex gap-1 pb-1">
+                <input
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder="Qovluq adı..."
+                  className="flex-1 min-w-0 h-8 px-2 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] bg-white dark:bg-[#262626] text-xs"
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  className="px-2 h-8 rounded-[8px] bg-[#DDF32C] text-[#1E1E1E] text-xs font-semibold"
+                >
+                  +
+                </button>
+              </form>
+            )}
+
+            {foldersLoading || mailboxesLoading ? (
+              <Skeleton className="h-36 w-full" />
+            ) : (
+              folders.map((f) => {
+                const Icon = folderIcon(f.system_role);
+                const isActive = !selectedLabelId && activeFolder?.id === f.id;
+                return (
+                  <div
+                    key={f.id}
+                    onClick={() => {
+                      setSelectedFolderId(f.id);
+                      setSelectedLabelId(undefined);
+                      setSelectedMessageId(null);
+                      setCheckedIds([]);
+                      setPage(1);
+                    }}
+                    className={`group flex items-center justify-between px-2.5 py-2 rounded-[10px] cursor-pointer text-xs font-medium transition-colors ${
+                      isActive
+                        ? 'bg-[#DDF32C] text-[#1E1E1E] font-semibold'
+                        : 'text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#E6E6E6]/70 dark:hover:bg-[#333333]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0 truncate">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{folderDisplayName(f)}</span>
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {f.unread_count > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            isActive ? 'bg-[#1E1E1E] text-[#DDF32C]' : 'bg-[#1E1E1E] text-white'
+                          }`}
+                        >
+                          {f.unread_count}
+                        </span>
+                      )}
+                      {!f.system_role && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteFolder(f, e)}
+                          className="opacity-0 group-hover:opacity-100 text-red-600 p-0.5"
+                          title="Qovluğu sil"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
 
-          {/* List Body */}
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+          {/* Labels */}
+          <div className="space-y-1 pt-2 border-t border-[#E6E6E6] dark:border-[#333333]">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
+                Etiketlər
+              </span>
+              <button
+                type="button"
+                title="Yeni etiket"
+                onClick={() => setAddingLabel((v) => !v)}
+                className="p-0.5 rounded hover:bg-[#E6E6E6] dark:hover:bg-[#333333]"
+              >
+                <Plus className="h-3.5 w-3.5 text-[#666666]" />
+              </button>
+            </div>
+
+            {addingLabel && (
+              <form onSubmit={handleCreateLabel} className="flex items-center gap-1 pb-1">
+                <input
+                  type="color"
+                  value={newLabelColor}
+                  onChange={(e) => setNewLabelColor(e.target.value)}
+                  className="h-8 w-7 rounded cursor-pointer border-0"
+                />
+                <input
+                  type="text"
+                  value={newLabelName}
+                  onChange={(e) => setNewLabelName(e.target.value)}
+                  placeholder="Etiket..."
+                  className="flex-1 min-w-0 h-8 px-2 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] bg-white dark:bg-[#262626] text-xs"
+                />
+                <button
+                  type="submit"
+                  className="px-2 h-8 rounded-[8px] bg-[#DDF32C] text-[#1E1E1E] text-xs font-semibold"
+                >
+                  +
+                </button>
+              </form>
+            )}
+
+            {labels.map((lbl) => {
+              const isActive = selectedLabelId === lbl.id;
+              return (
+                <div
+                  key={lbl.id}
+                  onClick={() => {
+                    setSelectedLabelId(isActive ? undefined : lbl.id);
+                    setSelectedMessageId(null);
+                    setPage(1);
+                  }}
+                  className={`group flex items-center justify-between px-2.5 py-1.5 rounded-[10px] cursor-pointer text-xs ${
+                    isActive
+                      ? 'bg-[#DDF32C] text-[#1E1E1E] font-semibold'
+                      : 'text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#E6E6E6]/70 dark:hover:bg-[#333333]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: lbl.color || '#DDF32C' }}
+                    />
+                    <span className="truncate">{lbl.name}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDeleteLabel(lbl.id, e)}
+                    className="opacity-0 group-hover:opacity-100 text-red-600 p-0.5"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* MIDDLE PANE: Messages List */}
+        <div
+          className={`lg:col-span-4 xl:col-span-4 border-b lg:border-b-0 lg:border-r border-[#E6E6E6] dark:border-[#333333] flex flex-col ${
+            selectedMessageId ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
+          {/* Search & Filter Bar */}
+          <div className="p-3 border-b border-[#E6E6E6] dark:border-[#333333] space-y-2">
+            <div className="relative">
+              <Search className="h-4 w-4 text-[#8C8C8C] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Məktublarda axtar..."
+                className="w-full h-9 pl-9 pr-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#F2F2F7]/60 dark:bg-[#1E1E1E] text-xs"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1">
+                {(['all', 'unread', 'starred', 'attachments'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setFilterMode(m);
+                      setPage(1);
+                    }}
+                    className={`px-2 py-1 rounded-[8px] text-[11px] font-medium ${
+                      filterMode === m
+                        ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                        : 'text-[#666666] hover:bg-[#F2F2F2] dark:text-[#CCCCCC] dark:hover:bg-[#333333]'
+                    }`}
+                  >
+                    {m === 'all'
+                      ? 'Hamısı'
+                      : m === 'unread'
+                        ? 'Oxunmamış'
+                        : m === 'starred'
+                          ? 'Ulduzlu'
+                          : 'Fayllı'}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-[#737373]">{listData?.total ?? 0} məktub</span>
+            </div>
+
+            {/* Bulk Action Strip */}
+            {checkedIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#E6E6E6] dark:border-[#333333] text-xs">
+                <span className="font-semibold text-[#333333] dark:text-[#DDF32C] mr-1">
+                  {checkedIds.length} seçilib:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleBulk('mark_read')}
+                  className="px-2 py-1 rounded bg-[#F2F2F7] dark:bg-[#1E1E1E] hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
+                >
+                  Oxunmuş
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulk('star')}
+                  className="px-2 py-1 rounded bg-[#F2F2F7] dark:bg-[#1E1E1E] hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
+                >
+                  Ulduzla
+                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMoveDropdownOpen((v) => !v)}
+                    className="px-2 py-1 rounded bg-[#F2F2F7] dark:bg-[#1E1E1E] inline-flex items-center gap-1"
+                  >
+                    <FolderInput className="h-3 w-3" /> Köçür
+                  </button>
+                  {moveDropdownOpen && (
+                    <div className="absolute left-0 top-full mt-1 z-20 w-40 rounded-[10px] bg-white dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] shadow-lg p-1">
+                      {folders.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => handleBulk('move', f.id)}
+                          className="w-full text-left px-2.5 py-1.5 rounded text-xs hover:bg-[#F2F2F7] dark:hover:bg-[#333333]"
+                        >
+                          {folderDisplayName(f)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleBulk(activeFolder?.system_role === 'trash' ? 'permanent_delete' : 'delete')
+                  }
+                  className="px-2 py-1 rounded bg-red-500/15 text-red-600"
+                >
+                  Sil
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Messages */}
+          <div className="flex-1 overflow-y-auto divide-y divide-[#E6E6E6] dark:divide-[#333333]">
             {listLoading ? (
-              <div className="p-4 space-y-4">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="space-y-2">
-                    <Skeleton className="h-4 w-2/3" />
-                    <Skeleton className="h-3.5 w-full" />
-                  </div>
+              <div className="p-4 space-y-3">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-16 w-full" />
                 ))}
               </div>
             ) : messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full px-6 py-12 text-center text-slate-400">
-                <Inbox className="h-10 w-10 mb-3 opacity-40" />
-                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  Məktub tapılmadı
-                </p>
-                <p className="text-xs mt-1">
-                  Bu qovluqda hələ heç bir məktub yoxdur.
-                </p>
+              <div className="py-16 text-center px-4 text-sm text-[#737373]">
+                Bu bölmədə məktub yoxdur.
               </div>
             ) : (
               messages.map((msg) => {
-                const isSelected = msg.uid === selectedUid;
-                const isChecked = checkedUids.includes(msg.uid);
-                const displayPerson =
-                  activeFolderObj?.type === 'sent' && msg.to?.[0]
-                    ? `Kimə: ${msg.to[0].name || msg.to[0].email}`
-                    : msg.from.name || msg.from.email;
+                const isSelected = selectedMessageId === msg.id;
+                const isChecked = checkedIds.includes(msg.id);
                 return (
                   <div
-                    key={msg.uid}
-                    onClick={() => setSelectedUid(msg.uid)}
-                    className={`px-3.5 py-3 cursor-pointer transition-colors relative ${
+                    key={msg.id}
+                    onClick={() => setSelectedMessageId(msg.id)}
+                    className={`px-3.5 py-3 cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-brand-50/80 dark:bg-brand-950/40 border-l-3 border-brand-600'
-                        : !msg.seen
-                        ? 'bg-slate-50/70 dark:bg-slate-850/40 hover:bg-slate-100/70 dark:hover:bg-slate-850/80'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-850/40'
-                    }`}
+                        ? 'bg-[#DDF32C]/20 border-l-3 border-l-[#DDF32C]'
+                        : !msg.is_read
+                          ? 'bg-[#FCFCFC] dark:bg-[#262626]'
+                          : 'bg-[#F2F2F7]/30 dark:bg-[#1E1E1E]/20'
+                    } hover:bg-[#F2F2F7] dark:hover:bg-[#333333]/60`}
                   >
                     <div className="flex items-start gap-2.5">
                       <button
                         type="button"
-                        onClick={(e) => toggleCheck(msg.uid, e)}
-                        className="mt-1 text-slate-400 hover:text-brand-600 shrink-0"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCheckedIds((prev) =>
+                            isChecked ? prev.filter((id) => id !== msg.id) : [...prev, msg.id],
+                          );
+                        }}
+                        className="mt-0.5 text-[#8C8C8C] hover:text-[#333333]"
                       >
                         {isChecked ? (
-                          <CheckSquare className="h-4 w-4 text-brand-600" />
+                          <CheckSquare className="h-4 w-4 text-[#1E1E1E] dark:text-[#DDF32C]" />
                         ) : (
                           <Square className="h-4 w-4" />
                         )}
@@ -799,57 +1021,60 @@ export const Mail: React.FC = () => {
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            {!msg.seen && (
-                              <span className="h-2 w-2 rounded-full bg-[#DDF32C] ring-1 ring-[#1E1E1E]/30 shrink-0" />
-                            )}
-                            <span
-                              className={`text-sm truncate ${
-                                !msg.seen
-                                  ? 'font-bold text-slate-900 dark:text-slate-50'
-                                  : 'font-medium text-slate-700 dark:text-slate-300'
-                              }`}
-                            >
-                              {displayPerson}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-slate-400 shrink-0">
-                            {formatMailDate(msg.date)}
+                          <span
+                            className={`text-xs truncate ${
+                              !msg.is_read
+                                ? 'font-bold text-[#1E1E1E] dark:text-white'
+                                : 'font-medium text-[#3A3A3A] dark:text-[#CCCCCC]'
+                            }`}
+                          >
+                            {msg.from_name || msg.from_address}
+                          </span>
+                          <span className="text-[10px] text-[#737373] shrink-0">
+                            {formatMailDate(msg.received_at || msg.sent_at)}
                           </span>
                         </div>
-
                         <div className="flex items-center justify-between gap-2 mt-0.5">
                           <p
                             className={`text-xs truncate ${
-                              !msg.seen
-                                ? 'font-semibold text-slate-800 dark:text-slate-100'
-                                : 'text-slate-600 dark:text-slate-350'
+                              !msg.is_read
+                                ? 'font-semibold text-[#333333] dark:text-[#F2F2F2]'
+                                : 'text-[#555555] dark:text-[#B5B5B5]'
                             }`}
                           >
-                            {msg.subject}
+                            {msg.is_draft && (
+                              <span className="text-amber-600 font-semibold mr-1">[Qaralama]</span>
+                            )}
+                            {msg.subject || '(Mövzusuz)'}
                           </p>
                           <div className="flex items-center gap-1 shrink-0">
-                            {msg.hasAttachments && (
-                              <Paperclip className="h-3.5 w-3.5 text-slate-400" />
-                            )}
-                            <button
-                              type="button"
-                              onClick={(e) => handleToggleStar(msg, e)}
-                              className="p-0.5 text-slate-300 hover:text-amber-500"
-                            >
+                            {msg.has_attachments && <Paperclip className="h-3 w-3 text-[#737373]" />}
+                            <button type="button" onClick={(e) => handleToggleStar(msg, e)}>
                               <Star
                                 className={`h-3.5 w-3.5 ${
-                                  msg.flagged ? 'fill-amber-400 text-amber-400' : ''
+                                  msg.is_starred
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-[#B5B5B5] hover:text-amber-400'
                                 }`}
                               />
                             </button>
                           </div>
                         </div>
-
-                        {msg.snippet && (
-                          <p className="text-xs text-slate-400 dark:text-slate-500 truncate mt-1">
-                            {msg.snippet}
-                          </p>
+                        <p className="text-[11px] text-[#737373] truncate mt-0.5">
+                          {msg.snippet || ''}
+                        </p>
+                        {msg.labels.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {msg.labels.map((l) => (
+                              <span
+                                key={l.id}
+                                className="px-1.5 py-0.5 rounded text-[9px] font-semibold text-[#1E1E1E]"
+                                style={{ backgroundColor: l.color || '#DDF32C' }}
+                              >
+                                {l.name}
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -859,351 +1084,289 @@ export const Mail: React.FC = () => {
             )}
           </div>
 
-          {/* Pagination Footer */}
-          {listData && listData.total > 0 && (
-            <div className="px-3.5 py-2.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 bg-slate-50/50 dark:bg-slate-950/40">
-              <span>
-                Cəmi <strong>{listData.total}</strong> məktub
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="px-3 py-2 border-t border-[#E6E6E6] dark:border-[#333333] flex items-center justify-between text-xs">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </Button>
+              <span className="text-[#666666] dark:text-[#B5B5B5]">
+                {page} / {totalPages}
               </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="p-1 rounded-md border border-slate-200 dark:border-slate-800 disabled:opacity-40 hover:bg-white dark:hover:bg-slate-800"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="px-2 font-medium">
-                  {page} / {listData.totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={page >= listData.totalPages}
-                  onClick={() => setPage((p) => Math.min(listData.totalPages, p + 1))}
-                  className="p-1 rounded-md border border-slate-200 dark:border-slate-800 disabled:opacity-40 hover:bg-white dark:hover:bg-slate-800"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
             </div>
           )}
-        </section>
+        </div>
 
-        {/* Pane 3: Message Reading Pane */}
-        <section
-          className={`flex-1 flex flex-col min-w-0 min-h-0 bg-white dark:bg-slate-900 ${
-            selectedUid ? 'flex' : 'hidden lg:flex'
+        {/* RIGHT PANE: Thread / Message Detail */}
+        <div
+          className={`lg:col-span-5 xl:col-span-6 flex flex-col ${
+            selectedMessageId ? 'flex' : 'hidden lg:flex'
           }`}
         >
-          {!selectedUid ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400">
-              <div className="h-16 w-16 rounded-2xl bg-brand-50 dark:bg-brand-950/40 text-brand-500 flex items-center justify-center mb-4">
-                <MailIcon className="h-8 w-8" />
-              </div>
-              <h3 className="text-base font-bold text-slate-700 dark:text-slate-200">
-                Oxumaq üçün məktub seçin
-              </h3>
-              <p className="text-xs text-slate-400 mt-1 max-w-xs">
-                Sol siyahıdan istənilən məktuba klikləyin və ya yeni məktub yazmaq üçün yuxarıdakı düymədən istifadə edin.
-              </p>
+          {!selectedMessageId ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[#737373] space-y-2">
+              <MailOpen className="h-10 w-10 opacity-40" />
+              <p className="text-sm font-medium">Oxumaq üçün siyahıdan məktub seçin</p>
             </div>
           ) : detailLoading || !selectedMessage ? (
             <div className="p-6 space-y-4">
-              <Skeleton className="h-7 w-2/3" />
-              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-8 w-2/3" />
+              <Skeleton className="h-4 w-1/2" />
               <Skeleton className="h-64 w-full" />
             </div>
           ) : (
-            <>
-              {/* Action Toolbar */}
-              <div className="px-5 py-3 border-b border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-950/40">
+            <div className="flex-1 flex flex-col overflow-hidden">
+              {/* Detail Action Bar */}
+              <div className="px-4 py-2.5 border-b border-[#E6E6E6] dark:border-[#333333] flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setSelectedUid(null)}
-                    className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800"
+                    onClick={() => setSelectedMessageId(null)}
+                    className="lg:hidden p-1.5 rounded hover:bg-[#F2F2F2]"
                   >
                     <ArrowLeft className="h-4 w-4" />
                   </button>
-                  {activeFolderObj?.type === 'drafts' ? (
-                    <Button size="sm" onClick={() => openDraftForEdit(selectedMessage)}>
-                      <PenSquare className="h-3.5 w-3.5 mr-1.5" />
-                      Qaralamanı Redaktə Et
+                  {selectedMessage.is_draft ? (
+                    <Button size="sm" variant="primary" onClick={() => openEditDraft(selectedMessage)}>
+                      <PenSquare className="h-3.5 w-3.5 mr-1" />
+                      Qaralamanı Redaktə Et / Göndər
                     </Button>
                   ) : (
                     <>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => openReply(selectedMessage, false)}
-                      >
-                        <Reply className="h-3.5 w-3.5 mr-1.5" />
+                      <Button size="sm" variant="secondary" onClick={() => openReply(selectedMessage, false)}>
+                        <Reply className="h-3.5 w-3.5 mr-1" />
                         Cavabla
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => openReply(selectedMessage, true)}
-                      >
-                        <ReplyAll className="h-3.5 w-3.5 mr-1.5" />
+                      <Button size="sm" variant="secondary" onClick={() => openReply(selectedMessage, true)}>
+                        <ReplyAll className="h-3.5 w-3.5 mr-1" />
                         Hamısına
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => openForward(selectedMessage)}
-                      >
-                        <Forward className="h-3.5 w-3.5 mr-1.5" />
+                      <Button size="sm" variant="secondary" onClick={() => openForward(selectedMessage)}>
+                        <Forward className="h-3.5 w-3.5 mr-1" />
                         Yönləndir
                       </Button>
                     </>
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 relative">
+                <div className="flex flex-wrap items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => handleToggleStar(selectedMessage)}
-                    className="p-2 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-200/50 dark:hover:bg-slate-800"
-                    title="Ulduzla"
+                    title="Oxunmamış / Oxunmuş"
+                    onClick={() => handleToggleRead(selectedMessage)}
+                    className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#F2F2F2]"
                   >
-                    <Star
-                      className={`h-4 w-4 ${
-                        selectedMessage.flagged ? 'fill-amber-400 text-amber-400' : ''
-                      }`}
-                    />
+                    <MailOpen className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleMarkSeen([selectedMessage.uid], false)}
-                    className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800"
-                    title="Oxunmamış kimi işarələ"
+                    title="Arxivlə"
+                    onClick={() => handleMoveToRole(selectedMessage.id, 'archive')}
+                    className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#F2F2F2]"
                   >
-                    <MailIcon className="h-4 w-4" />
+                    <Archive className="h-3.5 w-3.5" />
                   </button>
-
-                  {/* Move dropdown */}
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setMoveDropdownOpen(!moveDropdownOpen)}
-                      className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800"
-                      title="Qovluğa köçür"
-                    >
-                      <FolderInput className="h-4 w-4" />
-                    </button>
-                    {moveDropdownOpen && (
-                      <div className="absolute right-0 mt-1 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg py-1 z-30">
-                        {folders
-                          .filter((f) => f.name !== activeFolder)
-                          .map((f) => (
-                            <button
-                              key={f.name}
-                              type="button"
-                              onClick={() => handleMove([selectedMessage.uid], f.name)}
-                              className="w-full text-left px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                            >
-                              {f.displayName}
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-
                   <button
                     type="button"
-                    onClick={() => handleDelete([selectedMessage.uid])}
-                    className="p-2 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
-                    title={activeFolderObj?.type === 'trash' ? 'Həmişəlik sil' : 'Zibil qutusuna at'}
+                    title="4 saat təxirə sal (Snooze)"
+                    onClick={() => handleSnooze(selectedMessage.id, 4)}
+                    className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#F2F2F2]"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Clock className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Orijinal .eml yüklə"
+                    onClick={() => handleDownloadRaw(selectedMessage.id, selectedMessage.subject)}
+                    className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#F2F2F2]"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title={activeFolder?.system_role === 'trash' ? 'Birdəfəlik sil' : 'Zibil qutusuna at'}
+                    onClick={() =>
+                      handleDeleteMsg(selectedMessage.id, activeFolder?.system_role === 'trash')
+                    }
+                    className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-red-500/15 text-red-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Email Header & Content */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-5">
-                <div>
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-slate-50 leading-snug">
-                    {selectedMessage.subject}
-                  </h3>
-                  <div className="mt-4 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="h-10 w-10 rounded-full bg-brand-100 dark:bg-brand-950 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold text-sm shrink-0">
-                        {(selectedMessage.from.name || selectedMessage.from.email || '?')[0].toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-baseline gap-x-2">
-                          <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                            {selectedMessage.from.name}
-                          </span>
-                          <span className="text-xs text-slate-400 truncate">
-                            &lt;{selectedMessage.from.email}&gt;
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                          Kimə: {selectedMessage.to.map((a) => a.email).join(', ') || '—'}
-                        </p>
-                        {selectedMessage.cc.length > 0 && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                            Cc: {selectedMessage.cc.map((a) => a.email).join(', ')}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <span className="text-xs text-slate-400 shrink-0">
-                      {formatFullDate(selectedMessage.date)}
-                    </span>
+              {/* Message Content + Thread History */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-semibold text-[#333333] dark:text-[#F2F2F2]">
+                      {selectedMessage.subject || '(Mövzusuz)'}
+                    </h3>
+                    {selectedMessage.virus_status && (
+                      <Badge variant={selectedMessage.virus_status === 'clean' ? 'success' : 'danger'}>
+                        <ShieldCheck className="h-3 w-3 mr-1" />
+                        ClamAV: {selectedMessage.virus_status}
+                      </Badge>
+                    )}
+                    {selectedMessage.spam_status && selectedMessage.spam_status !== 'ham' && (
+                      <Badge variant="warning">Spam: {selectedMessage.spam_status}</Badge>
+                    )}
                   </div>
+
+                  <div className="text-xs text-[#666666] dark:text-[#B5B5B5] space-y-0.5">
+                    <p>
+                      <strong className="text-[#333333] dark:text-[#F2F2F2]">Kimdən:</strong>{' '}
+                      {selectedMessage.from_name ? `${selectedMessage.from_name} ` : ''}
+                      &lt;{selectedMessage.from_address}&gt;
+                    </p>
+                    <p>
+                      <strong className="text-[#333333] dark:text-[#F2F2F2]">Kimə:</strong>{' '}
+                      {(selectedMessage.to_addresses || []).map((r) => r.address).join(', ') || '—'}
+                    </p>
+                    {selectedMessage.cc_addresses && selectedMessage.cc_addresses.length > 0 && (
+                      <p>
+                        <strong className="text-[#333333] dark:text-[#F2F2F2]">CC:</strong>{' '}
+                        {selectedMessage.cc_addresses.map((r) => r.address).join(', ')}
+                      </p>
+                    )}
+                    <p>
+                      <strong className="text-[#333333] dark:text-[#F2F2F2]">Tarix:</strong>{' '}
+                      {formatFullDate(selectedMessage.received_at || selectedMessage.sent_at)}
+                    </p>
+                  </div>
+
+                  {/* Quick Label Picker */}
+                  {labels.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <Tag className="h-3.5 w-3.5 text-[#737373]" />
+                      {labels.map((l) => {
+                        const attached = selectedMessage.labels.some((ml) => ml.id === l.id);
+                        return (
+                          <button
+                            key={l.id}
+                            type="button"
+                            onClick={() => handleToggleLabelOnMsg(selectedMessage, l.id)}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-opacity ${
+                              attached ? 'opacity-100 border-[#1E1E1E]' : 'opacity-45 hover:opacity-80 border-transparent'
+                            }`}
+                            style={{ backgroundColor: l.color || '#DDF32C', color: '#1E1E1E' }}
+                          >
+                            {attached ? '✓ ' : '+ '}
+                            {l.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
-                {/* Attachments Bar */}
-                {selectedMessage.attachments.length > 0 && (
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                {/* Body */}
+                <div className="rounded-[12px] border border-[#E6E6E6] dark:border-[#333333] overflow-hidden bg-white">
+                  {selectedMessage.body_html ? (
+                    <iframe
+                      title="Email body"
+                      sandbox="allow-same-origin"
+                      srcDoc={buildSafeEmailSrcDoc(selectedMessage.body_html)}
+                      className="w-full min-h-[320px] border-0"
+                    />
+                  ) : (
+                    <pre className="p-4 text-sm text-[#333333] whitespace-pre-wrap font-sans leading-relaxed">
+                      {selectedMessage.body_text || '(Məzmun boşdur)'}
+                    </pre>
+                  )}
+                </div>
+
+                {/* Attachments */}
+                {selectedMessage.attachments && selectedMessage.attachments.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-1.5">
                       <Paperclip className="h-3.5 w-3.5" />
                       Əlavə Fayllar ({selectedMessage.attachments.length})
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {selectedMessage.attachments.map((att) => (
                         <button
-                          key={att.index}
+                          key={att.id}
                           type="button"
-                          onClick={() =>
-                            mailApi
-                              .downloadAttachment(
-                                selectedMessage.uid,
-                                att.index,
-                                activeFolder,
-                                att.filename
-                              )
-                              .catch(() => toast('error', 'Fayl yüklənmədi'))
-                          }
-                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-brand-400 text-xs transition-colors"
+                          onClick={() => handleDownloadAttachment(att.id, att.filename)}
+                          className="inline-flex items-center gap-2 px-3 py-2 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#F2F2F7] dark:bg-[#1E1E1E] hover:border-[#DDF32C] text-xs"
                         >
-                          <Download className="h-3.5 w-3.5 text-brand-500" />
-                          <span className="font-medium text-slate-700 dark:text-slate-200 max-w-[200px] truncate">
-                            {att.filename}
-                          </span>
-                          <span className="text-slate-400">({formatSize(att.size)})</span>
+                          <Download className="h-3.5 w-3.5" />
+                          <span className="font-medium max-w-[180px] truncate">{att.filename}</span>
+                          <span className="text-[#737373]">({formatSize(att.size_bytes)})</span>
                         </button>
                       ))}
                     </div>
                   </div>
                 )}
 
-                {/* Body */}
-                <div className="border-t border-slate-150 dark:border-slate-800 pt-4">
-                  {selectedMessage.bodyHtml ? (
-                    <iframe
-                      title="Email Body"
-                      sandbox="allow-popups allow-popups-to-escape-sandbox"
-                      srcDoc={buildSafeEmailSrcDoc(selectedMessage.bodyHtml)}
-                      className="w-full min-h-[420px] rounded-xl border border-slate-200/60 dark:border-slate-800 bg-white"
-                      onLoad={(e) => {
-                        const frame = e.currentTarget;
-                        try {
-                          const h = frame.contentDocument?.body?.scrollHeight;
-                          if (h && h > 200) {
-                            frame.style.height = `${Math.min(h + 40, 1400)}px`;
-                          }
-                        } catch {
-                          // Cross-origin sandboxed frame fallback
-                        }
-                      }}
-                    />
-                  ) : (
-                    <pre className="whitespace-pre-wrap font-sans text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                      {selectedMessage.bodyText || '(Məktub mətni boşdur)'}
-                    </pre>
-                  )}
-                </div>
+                {/* Other messages in the same thread */}
+                {threadMessages.length > 1 && (
+                  <div className="pt-4 border-t border-[#E6E6E6] dark:border-[#333333] space-y-2">
+                    <p className="text-xs font-semibold text-[#666666] dark:text-[#B5B5B5]">
+                      Yazışma tarixçəsi ({threadMessages.length} mesaj)
+                    </p>
+                    <div className="space-y-2">
+                      {threadMessages
+                        .filter((tm) => tm.id !== selectedMessage.id)
+                        .map((tm) => (
+                          <div
+                            key={tm.id}
+                            onClick={() => setSelectedMessageId(tm.id)}
+                            className="p-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#F2F2F7] dark:hover:bg-[#1E1E1E] cursor-pointer text-xs"
+                          >
+                            <div className="flex justify-between gap-2">
+                              <span className="font-semibold">{tm.from_name || tm.from_address}</span>
+                              <span className="text-[#737373]">{formatMailDate(tm.received_at || tm.sent_at)}</span>
+                            </div>
+                            <p className="text-[#666666] dark:text-[#B5B5B5] truncate mt-0.5">
+                              {tm.snippet || tm.body_text?.slice(0, 120)}
+                            </p>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
               </div>
-            </>
+            </div>
           )}
-        </section>
-      </div>
+        </div>
+      </Card>
 
-      {/* Compose / Reply / Forward Modal */}
+      {/* Compose Modal */}
       <ComposeModal
         isOpen={composeOpen}
+        mailboxId={activeMailboxId}
+        fromEmail={activeAccessible?.mailbox.address || ''}
+        signatureText={activeAccessible?.mailbox.signature_text}
+        initialData={composeInitial}
         onClose={() => setComposeOpen(false)}
         onSent={refreshAll}
-        fromEmail={mailEmail || foldersData?.email || ''}
-        initialData={composeInitial}
       />
 
-      {/* Empty Trash Confirmation */}
-      <ConfirmationModal
-        isOpen={emptyTrashModalOpen}
-        title="Zibil qutusunu boşalt"
-        message="Zibil qutusundakı bütün məktublar həmişəlik silinəcək. Bu əməliyyatı geri qaytarmaq mümkün deyil."
-        onConfirm={handleEmptyTrash}
-        onCancel={() => setEmptyTrashModalOpen(false)}
-        isConfirming={isEmptyingTrash}
+      {/* Mailbox Settings, Shared Access, Filters & App Passwords Modal */}
+      <MailSettingsModal
+        isOpen={settingsOpen}
+        accessibleMailbox={activeAccessible}
+        folders={folders}
+        labels={labels}
+        clientConfig={healthData?.clientConfig}
+        onClose={() => setSettingsOpen(false)}
+        onUpdated={refreshAll}
       />
-
-      {/* Change Own Password Modal */}
-      {pwModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            onClick={() => setPwModalOpen(false)}
-            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-          />
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  Şifrəni Dəyiş
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Yeni şifrə həm poçt, həm də admin panel girişi üçün tətbiq ediləcək.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPwModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleChangeOwnPassword} className="space-y-4">
-              <Input
-                label="Cari şifrə"
-                type="password"
-                value={curPw}
-                onChange={(e) => setCurPw(e.target.value)}
-                required
-              />
-              <Input
-                label="Yeni şifrə (min. 6 simvol)"
-                type="password"
-                value={newPw}
-                onChange={(e) => setNewPw(e.target.value)}
-                required
-              />
-              <Input
-                label="Yeni şifrə təkrarı"
-                type="password"
-                value={confirmPw}
-                onChange={(e) => setConfirmPw(e.target.value)}
-                required
-              />
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="secondary" onClick={() => setPwModalOpen(false)}>
-                  Ləğv et
-                </Button>
-                <Button type="submit" isLoading={isChangingPw}>
-                  Şifrəni Yenilə
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -18,6 +18,8 @@ SMTP_SSL_VERIFY = os.getenv("SMTP_SSL_VERIFY", "false").lower() == "true"
 UYOL_API_BASE_URL = os.getenv("UYOL_API_BASE_URL", "http://host.docker.internal:8081").rstrip("/")
 ACCOUNTS_API_BASE_URL = os.getenv("ACCOUNTS_API_BASE_URL", "https://accounts.uyol.app").rstrip("/")
 ACCOUNTS_SERVICE_KEY = os.getenv("ACCOUNTS_SERVICE_KEY", "").strip()
+MAIL_SERVER_BASE_URL = os.getenv("MAIL_SERVER_BASE_URL", "https://mail.uyol.app").rstrip("/")
+MAIL_SERVER_API_KEY = os.getenv("MAIL_SERVER_API_KEY", "").strip()
 
 DB_HOST = os.getenv("DB_HOST", "host.docker.internal")
 DB_PORT = int(os.getenv("DB_PORT", "5432"))

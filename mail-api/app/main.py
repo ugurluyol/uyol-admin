@@ -58,6 +58,7 @@ from .dms import (
 )
 from .imap_client import MailClient
 from .landing_analytics import create_landing_analytics_router, ensure_landing_analytics_table
+from .headless_mail_router import create_headless_mail_router
 from .stats_router import create_stats_router
 from .tasks_router import create_tasks_router
 from .tasks_scheduler import scheduler_loop
@@ -1163,4 +1164,5 @@ app.include_router(
         spring_login_fn=_spring_boot_login,
     )
 )
+app.include_router(create_headless_mail_router(get_current_admin))
 

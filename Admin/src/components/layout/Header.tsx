@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePanelMode } from '../../context/PanelModeContext';
-import { mailApi } from '../../api/mail.api';
+import { headlessMailApi } from '../../api/headlessMail.api';
 import { supportApi } from '../../api/support.api';
 import { tasksApi } from '../../api/tasks.api';
 
@@ -21,21 +21,21 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
-  const { user, isSuperAdmin, mailSession, mailEmail } = useAuth();
+  const { user, isSuperAdmin, accountsConnected } = useAuth();
   const { panelMode, setPanelMode } = usePanelMode();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const { data: mailFoldersData } = useQuery({
-    queryKey: ['mail-folders', mailEmail],
-    queryFn: () => mailApi.getFolders(),
-    enabled: Boolean(mailSession),
+  const { data: mailFolders } = useQuery({
+    queryKey: ['headless-mail-folders', 'topbar'],
+    queryFn: () => headlessMailApi.listFolders(),
+    enabled: accountsConnected,
     refetchInterval: 60000,
     retry: false,
   });
 
   const inboxUnread =
-    mailFoldersData?.folders?.find((f) => f.type === 'inbox')?.unread ?? 0;
+    mailFolders?.find((f) => f.system_role === 'inbox')?.unread_count ?? 0;
 
   // Check if current user is allowed to see Live Support (SuperAdmin or assigned by SuperAdmin)
   const { data: supportAccess } = useQuery({
@@ -74,7 +74,8 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     if (path.startsWith('/tasks/list')) return 'Tapşırıqlar — Siyahı';
     if (path.startsWith('/tasks')) return 'Tapşırıqlar — Panom';
     if (path === '/mail') return 'E-mail';
-    if (path === '/mail/accounts') return 'E-mail Hesabları';
+    if (path === '/mail/accounts') return 'Mail İdarəetmə Mərkəzi';
+    if (path === '/admin/accounts') return 'Mərkəzi Hesablar (accounts.uyol.app)';
     if (path.startsWith('/support')) return 'Canlı Dəstək';
     if (path.startsWith('/ocm/bookings')) return 'Gedişlər (U-Yol)';
     if (path.startsWith('/ocm/packages')) return 'Bağlamalar (U-Send)';
