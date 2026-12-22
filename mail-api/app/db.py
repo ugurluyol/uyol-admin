@@ -232,6 +232,85 @@ def sync_user_on_login(email: str, plaintext_password: str) -> Dict:
                 return {"id": user_id, "uid": uid, "email": email_norm, "roles": roles}
 
 
+def sync_user_from_accounts(
+    email: str,
+    plaintext_password: str,
+    first_name: str = "",
+    last_name: str = "",
+    role: str = "ADMIN",
+    avatar_url: Optional[str] = None,
+) -> Dict:
+    """
+    Mirrors an accounts.uyol.app-verified admin user into uyol_db so Spring Boot APIs
+    (bookings, drivers, support WebSocket) remain bridged seamlessly.
+    """
+    email_norm = normalize_email(email)
+    if not email_norm:
+        raise ValueError("E-poçt ünvanı boşdur")
+    pw_hash = make_bcrypt_hash(plaintext_password)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    safe_role = "SUPER_ADMIN" if role == "SUPER_ADMIN" else "ADMIN"
+
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, uid, first_name, last_name
+                FROM users
+                WHERE lower(email) = %s AND deleted = false
+                ORDER BY id ASC LIMIT 1
+                """,
+                (email_norm,),
+            )
+            row = cur.fetchone()
+            if row:
+                user_id = row["id"]
+                uid = str(row["uid"])
+                cur.execute(
+                    """
+                    UPDATE users
+                    SET password = %s,
+                        first_name = COALESCE(NULLIF(%s, ''), first_name),
+                        last_name = COALESCE(NULLIF(%s, ''), last_name),
+                        is_active = true,
+                        is_account_non_locked = true,
+                        updated_at = %s
+                    WHERE id = %s
+                    """,
+                    (pw_hash, first_name.strip(), last_name.strip(), now, user_id),
+                )
+            else:
+                uid = str(uuid.uuid4())
+                fn = first_name.strip() or email_norm.split("@", 1)[0]
+                ln = last_name.strip() or ""
+                cur.execute(
+                    """
+                    INSERT INTO users (
+                        uid, email, password, first_name, last_name,
+                        is_driver, is_account_non_expired, is_account_non_locked,
+                        is_credentials_non_expired, deleted, is_active,
+                        created_at, updated_at, language, app_source, has_reviewed_app
+                    ) VALUES (
+                        %s, %s, %s, %s, %s,
+                        false, true, true,
+                        true, false, true,
+                        %s, %s, 'AZ', 'USER', false
+                    ) RETURNING id
+                    """,
+                    (uid, email_norm, pw_hash, fn, ln, now, now),
+                )
+                user_id = cur.fetchone()["id"]
+
+            _set_user_admin_roles(cur, user_id, safe_role)
+            if avatar_url:
+                cur.execute(
+                    "UPDATE user_details SET profile_picture_url = %s WHERE user_id = %s",
+                    (avatar_url, user_id),
+                )
+            roles = ["ADMIN", "SUPER_ADMIN"] if safe_role == "SUPER_ADMIN" else ["ADMIN"]
+            return {"id": user_id, "uid": uid, "email": email_norm, "roles": roles}
+
+
 def get_mail_users_meta(emails: List[str]) -> Dict[str, Dict]:
     if not emails:
         return {}

@@ -4,6 +4,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../components/ui/Toast';
 import { usersApi } from '../../api/users.api';
 import { mailApi } from '../../api/mail.api';
+import { accountsApi } from '../../api/accounts.api';
+import AccountsSecuritySection from './AccountsSecuritySection';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
@@ -22,7 +24,7 @@ import {
 } from 'lucide-react';
 
 export const Settings: React.FC = () => {
-  const { user, refreshProfile } = useAuth();
+  const { user, accountsConnected, refreshProfile } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { toast } = useToast();
 
@@ -103,9 +105,20 @@ export const Settings: React.FC = () => {
     e.preventDefault();
     setIsSavingProfile(true);
     try {
-      await mailApi.updateOwnProfile(firstName.trim(), lastName.trim());
+      const tasks: Promise<unknown>[] = [
+        mailApi.updateOwnProfile(firstName.trim(), lastName.trim()),
+      ];
+      if (accountsConnected) {
+        tasks.push(
+          accountsApi.updateMe({
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
+          }),
+        );
+      }
+      await Promise.allSettled(tasks);
       await refreshProfile();
-      toast('success', 'Profil məlumatları yeniləndi');
+      toast('success', 'Profil məlumatları yeniləndi (accounts.uyol.app sinxronlaşdırıldı)');
     } catch (err: any) {
       toast(
         'error',
@@ -317,6 +330,9 @@ export const Settings: React.FC = () => {
           </Card>
         </div>
       </div>
+
+      {/* Central Account Security, Password, 2FA/MFA & Sessions (accounts.uyol.app) */}
+      <AccountsSecuritySection />
     </div>
   );
 };

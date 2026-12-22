@@ -20,11 +20,15 @@ const mailClient = axios.create({
 mailClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const accessToken = localStorage.getItem('uyol_access_token');
   const mailSession = localStorage.getItem('uyol_mail_session');
+  const accountsToken = localStorage.getItem('uyol_accounts_access_token');
   if (accessToken && config.headers) {
     config.headers.Authorization = `Bearer ${accessToken}`;
   }
   if (mailSession && config.headers) {
     config.headers['X-Mail-Session'] = mailSession;
+  }
+  if (accountsToken && config.headers) {
+    config.headers['X-Accounts-Authorization'] = `Bearer ${accountsToken}`;
   }
   return config;
 });

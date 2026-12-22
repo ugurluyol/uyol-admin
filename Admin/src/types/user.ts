@@ -14,7 +14,7 @@ export interface UserProfileResponseDto {
   profilePictureUrl?: string;
   language?: 'AZ' | 'EN' | 'RU';
   isDriver?: boolean;
-  roles?: ('USER' | 'DRIVER' | 'ADMIN' | 'SUPER_ADMIN' | 'OWNER' | 'MEMBER' | 'INDIVIDUAL' | 'LEGAL_ENTITY' | 'EMPLOYEE')[];
+  roles?: string[];
   active?: boolean;
   isAccountNonLocked?: boolean;
   accountLocked?: boolean;

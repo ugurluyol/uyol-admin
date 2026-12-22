@@ -1,0 +1,142 @@
+export interface CentralAccountRole {
+  id?: string;
+  systemCode: string;
+  role: string;
+  tenantId: string;
+}
+
+export interface CentralAccount {
+  uid: string;
+  email?: string | null;
+  username?: string | null;
+  phoneNumber?: string | null;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  avatarUrl?: string | null;
+  language: string;
+  isActive: boolean;
+  isVerified: boolean;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  mfaEnabled: boolean;
+  metadata: Record<string, unknown>;
+  roles: CentralAccountRole[];
+  lastLoginAt?: string | null;
+  lockedUntil?: string | null;
+  deletedAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CentralRoleDefinition {
+  code: string;
+  name: string;
+  description: string;
+  defaultSystemCode: string;
+  hierarchyLevel: number;
+  isSystem: boolean;
+  isActive: boolean;
+  assignedAccountsCount?: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CentralSession {
+  id: string;
+  systemCode: string;
+  ipAddress: string;
+  userAgent: string;
+  deviceName: string;
+  isCurrent: boolean;
+  lastUsedAt?: string | null;
+  expiresAt?: string | null;
+  createdAt?: string | null;
+}
+
+export interface CentralServiceClient {
+  id: string;
+  clientName: string;
+  systemCode: string;
+  allowedScopes: string[];
+  isActive: boolean;
+  apiKey?: string;
+  note?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CentralWebhook {
+  id: string;
+  name: string;
+  systemCode: string;
+  targetUrl: string;
+  events: string[];
+  isActive: boolean;
+  signingSecret?: string;
+  note?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CentralAuditLog {
+  id: string;
+  actorUid: string;
+  actorType: string;
+  action: string;
+  targetUid: string;
+  systemCode: string;
+  ipAddress: string;
+  details: string;
+  createdAt?: string | null;
+}
+
+export interface CentralMfaSetupResponse {
+  mfaEnabled: boolean;
+  secret: string;
+  otpauthUri: string;
+  issuer: string;
+  note?: string;
+}
+
+export interface AccountsHubHealth {
+  ok: boolean;
+  accountsBaseUrl: string;
+  serviceKeyConfigured: boolean;
+  upstream?: {
+    status?: string;
+    service?: string;
+    version?: string;
+    database?: string;
+  };
+  error?: string;
+}
+
+export const CENTRAL_SYSTEM_CODES = ['PLATFORM', 'UYOL', 'ERP'] as const;
+
+export const CENTRAL_SERVICE_SCOPES = [
+  'verify',
+  'accounts:read',
+  'accounts:write',
+  'roles:read',
+  'roles:write',
+  'service_clients:manage',
+  'webhooks:manage',
+  'audit:read',
+  '*',
+] as const;
+
+export const CENTRAL_WEBHOOK_EVENTS = [
+  '*',
+  'account.created',
+  'account.updated',
+  'account.suspended',
+  'account.deleted',
+  'account.restored',
+  'account.roles_updated',
+  'account.sessions_revoked',
+  'account.password_reset',
+  'role.created',
+  'role.updated',
+  'role.deleted',
+] as const;

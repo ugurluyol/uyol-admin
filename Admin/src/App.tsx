@@ -9,6 +9,7 @@ import { ProtectedRoute } from './routes/ProtectedRoute';
 import { Layout } from './components/layout/Layout';
 import Skeleton from './components/ui/Skeleton';
 import Login from './pages/Login/Login';
+import AcceptInvite from './pages/Login/AcceptInvite';
 import Users from './pages/Users/Users';
 import DeletedUsers from './pages/Users/DeletedUsers';
 import Drivers from './pages/Drivers/Drivers';
@@ -38,6 +39,7 @@ const LandingAnalytics = lazy(() => import('./pages/LandingAnalytics/LandingAnal
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
 const SupportChat = lazy(() => import('./pages/Support/SupportChat'));
 const ErpWorkspace = lazy(() => import('./pages/ERP/ErpWorkspace'));
+const AccountsHub = lazy(() => import('./pages/Accounts/AccountsHub'));
 
 const PageFallback = () => (
   <div className="space-y-4">
@@ -71,8 +73,9 @@ export const App: React.FC = () => {
             <BrowserRouter>
               <PanelModeProvider>
               <Routes>
-                {/* Public Authentication Route */}
+                {/* Public Authentication Routes */}
                 <Route path="/login" element={<Login />} />
+                <Route path="/accept-invite" element={<AcceptInvite />} />
 
                 {/* Secured Dashboard Pages wrapped in Layout */}
                 <Route element={<ProtectedRoute />}>
@@ -185,6 +188,14 @@ export const App: React.FC = () => {
                     <Route path="/chat-templates" element={<ChatTemplates />} />
                     <Route path="/mail" element={<Mail />} />
                     <Route path="/mail/accounts" element={<MailAccounts />} />
+                    <Route
+                      path="/admin/accounts"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <AccountsHub />
+                        </Suspense>
+                      }
+                    />
                     <Route path="/settings" element={<Settings />} />
                     <Route path="/erp" element={<Navigate to="/erp/overview" replace />} />
                     <Route

@@ -268,5 +268,45 @@ class ErpProxySecurityTests(unittest.TestCase):
         self.assertEqual(ctx2.exception.status_code, 400)
 
 
+class AccountsHubSecurityTests(unittest.TestCase):
+    def test_valid_accounts_upstream_url(self):
+        from app.accounts_router import build_accounts_upstream_url
+
+        self.assertEqual(
+            build_accounts_upstream_url("api/v1/admin/accounts", base_url="https://accounts.uyol.app"),
+            "https://accounts.uyol.app/api/v1/admin/accounts",
+        )
+        self.assertEqual(
+            build_accounts_upstream_url("/api/v1/accounts/me/sessions", base_url="https://accounts.uyol.app/"),
+            "https://accounts.uyol.app/api/v1/accounts/me/sessions",
+        )
+
+    def test_blocks_unlisted_and_traversal(self):
+        from fastapi import HTTPException
+        from app.accounts_router import build_accounts_upstream_url
+
+        with self.assertRaises(HTTPException) as ctx:
+            build_accounts_upstream_url("internal/secret")
+        self.assertEqual(ctx.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as ctx2:
+            build_accounts_upstream_url("api/v1/admin/../../etc/passwd")
+        self.assertEqual(ctx2.exception.status_code, 400)
+
+    def test_role_mapping_and_access(self):
+        from app.accounts_router import has_admin_panel_access, map_accounts_roles_to_uyol
+
+        sa = {"roles": [{"systemCode": "PLATFORM", "role": "SUPER_ADMIN", "tenantId": ""}]}
+        self.assertIn("SUPER_ADMIN", map_accounts_roles_to_uyol(sa))
+        self.assertTrue(has_admin_panel_access(sa))
+
+        ua = {"roles": [{"systemCode": "UYOL", "role": "UYOL_ADMIN", "tenantId": ""}]}
+        self.assertIn("ADMIN", map_accounts_roles_to_uyol(ua))
+        self.assertTrue(has_admin_panel_access(ua))
+
+        reg_user = {"roles": [{"systemCode": "UYOL", "role": "UYOL_USER", "tenantId": ""}]}
+        self.assertFalse(has_admin_panel_access(reg_user))
+
+
 if __name__ == "__main__":
     unittest.main()

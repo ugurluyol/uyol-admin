@@ -147,6 +147,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           label: 'İstifadəçilər',
           icon: Users,
           items: [
+            { to: '/admin/accounts', label: 'Mərkəzi Hesablar', icon: ShieldAlert },
             { to: '/users', label: 'İstifadəçilər', icon: Users },
             { to: '/deleted-users', label: 'Silinən Profillər', icon: UserX },
             { to: '/drivers', label: 'Sürücülər', icon: CarFront },

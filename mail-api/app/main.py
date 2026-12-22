@@ -30,11 +30,20 @@ from .db import (
     create_or_update_admin_user,
     delete_admin_user,
     get_mail_users_meta,
+    sync_user_from_accounts,
     sync_user_on_login,
     update_admin_password,
     update_admin_profile,
     update_admin_role,
     update_user_profile_photo,
+)
+from .accounts_router import (
+    create_accounts_hub_router,
+    has_admin_panel_access,
+    login_with_accounts,
+    map_accounts_roles_to_uyol,
+    sync_account_to_central,
+    verify_accounts_bearer_token,
 )
 from .dms import (
     account_exists,
@@ -142,29 +151,41 @@ def _unwrap_envelope(data: Any) -> Any:
     return data
 
 
-async def get_current_admin(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+async def get_current_admin(
+    authorization: Optional[str] = Header(default=None),
+    x_accounts_authorization: Optional[str] = Header(default=None, alias="X-Accounts-Authorization"),
+) -> Dict[str, Any]:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Avtorizasiya tələb olunur")
 
+    # 1) Try Spring Boot UYOL Core profile first (preserves legacy & bridged tokens)
+    profile: Optional[Dict[str, Any]] = None
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=12.0) as client:
             resp = await client.get(
                 f"{UYOL_API_BASE_URL}/api/v1/users/me",
                 headers={"Authorization": authorization, "User-Agent": "Mozilla/5.0"},
             )
+        if resp.status_code == 200:
+            unwrapped = _unwrap_envelope(resp.json())
+            if isinstance(unwrapped, dict):
+                profile = unwrapped
     except httpx.RequestError as exc:
-        logger.error("Failed reaching UYOL API: %s", exc)
-        raise HTTPException(status_code=502, detail="Əsas backend serverlə əlaqə qurulmadı")
+        logger.warning("UYOL Core API unreachable during auth check, falling back to accounts.uyol.app: %s", exc)
 
-    if resp.status_code != 200:
+    # 2) If token is an accounts.uyol.app JWT (or Core API rejected it), verify via accounts.uyol.app
+    if profile is None:
+        acc_profile = await verify_accounts_bearer_token(authorization)
+        if acc_profile is None and x_accounts_authorization:
+            acc_profile = await verify_accounts_bearer_token(x_accounts_authorization)
+        if acc_profile is not None:
+            profile = acc_profile
+
+    if not isinstance(profile, dict):
         raise HTTPException(status_code=401, detail="Sessiya etibarsızdır və ya müddəti bitib")
 
-    profile = _unwrap_envelope(resp.json())
-    if not isinstance(profile, dict):
-        raise HTTPException(status_code=401, detail="İstifadəçi profili oxuna bilmədi")
-
     roles = profile.get("roles") or []
-    if not ({"ADMIN", "SUPER_ADMIN", "OWNER", "EMPLOYEE"} & set(roles)):
+    if not ({"ADMIN", "SUPER_ADMIN", "UYOL_ADMIN", "ERP_ADMIN", "ERP_BUSINESS_ADMIN", "OWNER", "EMPLOYEE"} & set(roles)):
         raise HTTPException(status_code=403, detail="Admin panel icazəniz yoxdur")
 
     return profile
@@ -294,6 +315,21 @@ async def health():
 # ---------------------------------------------------------------------------
 
 
+async def _spring_boot_login(identifier: str, password: str) -> Optional[Dict[str, Any]]:
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            upstream = await client.post(
+                f"{UYOL_API_BASE_URL}/api/v1/auth/login",
+                json={"emailOrPhone": identifier, "password": password},
+                headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+            )
+        if upstream.status_code < 400:
+            return _unwrap_envelope(upstream.json())
+    except Exception as exc:
+        logger.warning("Spring Boot bridge login failed for %s: %s", identifier, exc)
+    return None
+
+
 @app.post("/mail-api/auth/login")
 async def unified_login(payload: LoginPayload):
     identifier = payload.emailOrPhone.strip()
@@ -305,10 +341,97 @@ async def unified_login(payload: LoginPayload):
         if account_exists(candidate):
             lower_id = candidate
 
+    # 1) PRIMARY IDENTITY: Authenticate via Central accounts.uyol.app
+    accounts_resp = None
+    try:
+        accounts_resp = await login_with_accounts(lower_id if "@" in lower_id else identifier, payload.password)
+    except httpx.RequestError as exc:
+        logger.warning("accounts.uyol.app unreachable during login, falling back to legacy auth: %s", exc)
+
+    if accounts_resp is not None:
+        if accounts_resp.status_code == 423:
+            detail = "Hesab çoxsaylı uğursuz cəhdə görə müvəqqəti bloklanıb."
+            try:
+                detail = accounts_resp.json().get("detail") or detail
+            except Exception:
+                pass
+            raise HTTPException(status_code=423, detail=detail)
+
+        if accounts_resp.status_code == 403:
+            raise HTTPException(status_code=403, detail="Bu hesab accounts.uyol.app sistemində dayandırılıb.")
+
+        if accounts_resp.status_code == 200:
+            acc_body = accounts_resp.json()
+
+            # Opt-in MFA challenge from accounts.uyol.app
+            if acc_body.get("mfaRequired"):
+                return JSONResponse(status_code=200, content=acc_body)
+
+            account_data = acc_body.get("account") or {}
+            if not has_admin_panel_access(account_data):
+                raise HTTPException(status_code=403, detail="Bu hesabın Admin Panel giriş icazəsi yoxdur")
+
+            email_val = normalize_email(account_data.get("email") or "")
+            mapped_roles = map_accounts_roles_to_uyol(account_data)
+            target_role = "SUPER_ADMIN" if "SUPER_ADMIN" in mapped_roles else "ADMIN"
+
+            mail_session: Optional[str] = None
+            mail_email: Optional[str] = None
+            if email_val.endswith(f"@{MAIL_DOMAIN}") and account_exists(email_val):
+                if verify_dms_credentials(email_val, payload.password):
+                    mail_session = create_mail_session(email_val, payload.password)
+                    mail_email = email_val
+
+            # Bridge seamlessly into uyol_db + Spring Boot so OCM/Drivers/Support WS work seamlessly
+            spring_data: Optional[Dict[str, Any]] = None
+            if email_val:
+                try:
+                    sync_user_from_accounts(
+                        email=email_val,
+                        plaintext_password=payload.password,
+                        first_name=account_data.get("firstName") or "",
+                        last_name=account_data.get("lastName") or "",
+                        role=target_role,
+                        avatar_url=account_data.get("avatarUrl"),
+                    )
+                    spring_data = await _spring_boot_login(email_val, payload.password)
+                except Exception as exc:
+                    logger.warning("Spring bridge sync warning for %s: %s", email_val, exc)
+
+            primary_token = (
+                spring_data.get("token")
+                if isinstance(spring_data, dict) and spring_data.get("token")
+                else {
+                    "accessToken": acc_body.get("accessToken"),
+                    "refreshToken": acc_body.get("refreshToken"),
+                }
+            )
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "token": primary_token,
+                    "uid": str(account_data.get("uid") or ""),
+                    "email": email_val,
+                    "phoneNumber": account_data.get("phoneNumber"),
+                    "fullName": account_data.get("fullName") or email_val,
+                    "source": "ADMIN",
+                    "roles": mapped_roles,
+                    "mailSession": mail_session,
+                    "mailEmail": mail_email,
+                    "accountsToken": {
+                        "accessToken": acc_body.get("accessToken"),
+                        "refreshToken": acc_body.get("refreshToken"),
+                        "expiresInSeconds": acc_body.get("expiresInSeconds", 3600),
+                    },
+                    "accountsAccount": account_data,
+                },
+            )
+
+    # 2) GRACEFUL LEGACY FALLBACK (for @uyol.app / Spring Boot admins not yet migrated to accounts.uyol.app)
     is_uyol_mail = lower_id.endswith(f"@{MAIL_DOMAIN}")
 
-    mail_session: Optional[str] = None
-    mail_email: Optional[str] = None
+    mail_session = None
+    mail_email = None
 
     if is_uyol_mail:
         if not verify_dms_credentials(lower_id, payload.password):
@@ -800,7 +923,11 @@ async def list_mail_accounts(_admin=Depends(require_super_admin)):
 
 
 @app.post("/mail-api/accounts")
-async def create_mail_account(payload: CreateAccountPayload, _admin=Depends(require_super_admin)):
+async def create_mail_account(
+    payload: CreateAccountPayload,
+    _admin=Depends(require_super_admin),
+    x_accounts_authorization: Optional[str] = Header(default=None, alias="X-Accounts-Authorization"),
+):
     try:
         local = validate_username(payload.username)
     except ValueError as exc:
@@ -831,11 +958,22 @@ async def create_mail_account(payload: CreateAccountPayload, _admin=Depends(requ
         logger.exception("create_mail_account error for %s", full_email)
         raise HTTPException(status_code=500, detail=f"Mail hesabı yaradılarkən xəta: {exc}")
 
+    central_sync = await sync_account_to_central(
+        email=full_email,
+        password=payload.password,
+        first_name=payload.firstName,
+        last_name=payload.lastName,
+        role=payload.role,
+        accounts_auth_header=x_accounts_authorization,
+        operation="create",
+    )
+
     meta_map = get_mail_users_meta([full_email])
     return {
         "status": "created",
         "message": f"{full_email} uğurla yaradıldı (poçt və admin girişi aktivdir)",
         "account": _build_account_item(full_email, meta_map),
+        "centralAccountsSync": central_sync,
     }
 
 
@@ -844,6 +982,7 @@ async def update_mail_account(
     email: str,
     payload: UpdateAccountProfilePayload,
     admin=Depends(require_super_admin),
+    x_accounts_authorization: Optional[str] = Header(default=None, alias="X-Accounts-Authorization"),
 ):
     target = normalize_email(email)
     actor_email = normalize_email(admin.get("email") or "")
@@ -872,10 +1011,21 @@ async def update_mail_account(
         logger.exception("update_mail_account error for %s", target)
         raise HTTPException(status_code=500, detail=f"Hesab yenilənərkən xəta: {exc}")
 
+    central_sync = await sync_account_to_central(
+        email=target,
+        first_name=payload.firstName,
+        last_name=payload.lastName,
+        role=payload.role,
+        is_active=payload.isActive,
+        accounts_auth_header=x_accounts_authorization,
+        operation="update",
+    )
+
     meta_map = get_mail_users_meta([target])
     return {
         "status": "updated",
         "account": _build_account_item(target, meta_map),
+        "centralAccountsSync": central_sync,
     }
 
 
@@ -884,6 +1034,7 @@ async def reset_account_password(
     email: str,
     payload: UpdateAccountPasswordPayload,
     _admin=Depends(require_super_admin),
+    x_accounts_authorization: Optional[str] = Header(default=None, alias="X-Accounts-Authorization"),
 ):
     target = normalize_email(email)
     if not account_exists(target):
@@ -895,7 +1046,14 @@ async def reset_account_password(
         logger.exception("reset_account_password error for %s", target)
         raise HTTPException(status_code=500, detail=f"Şifrə yenilənərkən xəta: {exc}")
 
-    return {"status": "updated", "message": f"{target} şifrəsi yeniləndi"}
+    central_sync = await sync_account_to_central(
+        email=target,
+        password=payload.newPassword,
+        accounts_auth_header=x_accounts_authorization,
+        operation="password",
+    )
+
+    return {"status": "updated", "message": f"{target} şifrəsi yeniləndi", "centralAccountsSync": central_sync}
 
 
 @app.post("/mail-api/accounts/{email}/photo")
@@ -959,7 +1117,11 @@ async def delete_account_photo(
 
 
 @app.delete("/mail-api/accounts/{email}")
-async def remove_mail_account(email: str, admin=Depends(require_super_admin)):
+async def remove_mail_account(
+    email: str,
+    admin=Depends(require_super_admin),
+    x_accounts_authorization: Optional[str] = Header(default=None, alias="X-Accounts-Authorization"),
+):
     target = normalize_email(email)
     actor_email = normalize_email(admin.get("email") or "")
 
@@ -975,11 +1137,24 @@ async def remove_mail_account(email: str, admin=Depends(require_super_admin)):
         logger.exception("remove_mail_account error for %s", target)
         raise HTTPException(status_code=500, detail=f"Hesab silinərkən xəta: {exc}")
 
-    return {"status": "deleted", "message": f"{target} silindi"}
+    central_sync = await sync_account_to_central(
+        email=target,
+        accounts_auth_header=x_accounts_authorization,
+        operation="delete",
+    )
+
+    return {"status": "deleted", "message": f"{target} silindi", "centralAccountsSync": central_sync}
 
 
-# Register Statistics, Landing Analytics, and Task Management + WhatsApp Bot routers
+# Register Statistics, Landing Analytics, Task Management + WhatsApp Bot, and Central Accounts Hub routers
 app.include_router(create_stats_router(get_current_admin))
 app.include_router(create_landing_analytics_router(get_current_admin))
 app.include_router(create_tasks_router(get_current_admin))
+app.include_router(
+    create_accounts_hub_router(
+        get_current_admin_dep=get_current_admin,
+        create_mail_session_fn=create_mail_session,
+        spring_login_fn=_spring_boot_login,
+    )
+)
 

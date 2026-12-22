@@ -304,7 +304,11 @@ export const MailAccounts: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="secondary" size="sm" onClick={() => navigate('/admin/accounts')}>
+            <Shield className="h-4 w-4 mr-1.5" />
+            Mərkəzi Hesablar (accounts.uyol.app)
+          </Button>
           <Button variant="secondary" size="sm" onClick={() => navigate('/mail')}>
             <Mail className="h-4 w-4 mr-1.5" />
             Poçt Qutusu
