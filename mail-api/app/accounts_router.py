@@ -412,7 +412,7 @@ def create_accounts_hub_router(
         body = await request.body() if request.method == "POST" else None
 
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            async with httpx.AsyncClient(timeout=35.0) as client:
                 resp = await client.request(
                     method=request.method,
                     url=upstream_url,
@@ -420,6 +420,8 @@ def create_accounts_hub_router(
                     headers=headers,
                     content=body,
                 )
+        except httpx.TimeoutException as exc:
+            raise HTTPException(status_code=504, detail="accounts.uyol.app sorğusunda vaxt aşımı oldu") from exc
         except httpx.RequestError as exc:
             raise HTTPException(status_code=502, detail=f"accounts.uyol.app əlçatmazdır: {str(exc)[:160]}")
 
@@ -460,7 +462,7 @@ def create_accounts_hub_router(
         body = await request.body() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
 
         try:
-            async with httpx.AsyncClient(timeout=20.0) as client:
+            async with httpx.AsyncClient(timeout=35.0) as client:
                 upstream_resp = await client.request(
                     method=request.method,
                     url=upstream_url,

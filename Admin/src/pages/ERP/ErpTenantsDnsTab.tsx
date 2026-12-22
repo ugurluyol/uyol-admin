@@ -25,7 +25,7 @@ import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/ui/Toast';
-import { accountsApi, extractAccountsError } from '../../api/accounts.api';
+import { accountsApi, extractAccountsError, formatDeliveryFeedback } from '../../api/accounts.api';
 import { headlessMailApi } from '../../api/headlessMail.api';
 import {
   ERP_SERVICES_CATALOG,
@@ -43,7 +43,7 @@ import {
   getServiceLicenseStatus,
   getServiceShortName,
 } from '../../utils/businessServices';
-import type { CentralAccount } from '../../types/accounts';
+import type { CentralAccount, CentralDeliveryResult } from '../../types/accounts';
 
 interface ErpTenantsDnsTabProps {
   erpAccounts: CentralAccount[];
@@ -127,6 +127,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
 
   // Created credentials/invite + OTP banner
   const [createdResult, setCreatedResult] = useState<{
+    uid?: string;
     companyName: string;
     tenantId: string;
     email: string;
@@ -135,6 +136,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
     inviteUrl?: string;
     mailboxCreated?: boolean;
     verificationRequired?: boolean;
+    delivery?: CentralDeliveryResult;
     otpCode?: string;
     otpVerified?: boolean;
   } | null>(null);
@@ -261,6 +263,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
         }
 
         setCreatedResult({
+          uid: acc.uid,
           companyName: companyName.trim(),
           tenantId: resolvedTenant,
           email: cleanEmail,
@@ -268,15 +271,20 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           password,
           mailboxCreated,
           verificationRequired: Boolean(acc.verificationRequired),
+          delivery: acc.delivery,
           otpCode: acc.devOtp || '',
           otpVerified: !acc.verificationRequired,
         });
-        toast(
-          acc.verificationRequired ? 'info' : 'success',
-          acc.verificationRequired
-            ? `Biznes Admin yaradıldı! Aktivləşdirmək üçün ${acc.targetEmail || cleanPrimaryEmail} ünvanına göndərilən 6 rəqəmli OTP təsdiqlənməlidir.`
-            : `Şirkət Biznes Admin hesabı yaradıldı (${cleanEmail})`,
-        );
+        if (acc.verificationRequired) {
+          const fb = formatDeliveryFeedback(
+            acc.delivery,
+            acc.targetEmail || cleanPrimaryEmail,
+            'Biznes Admin yaradıldı və 6 rəqəmli OTP göndərildi',
+          );
+          toast(fb.ok ? 'info' : 'error', fb.message);
+        } else {
+          toast('success', `Şirkət Biznes Admin hesabı yaradıldı (${cleanEmail})`);
+        }
       } else {
         const inv = await accountsApi.inviteAccount({
           email: cleanEmail,
@@ -341,14 +349,28 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   };
 
   const handleResendBusinessOtp = async () => {
-    if (!createdResult?.primaryEmail) return;
+    if (!createdResult || (!createdResult.uid && !createdResult.primaryEmail)) return;
     setOtpBusy(true);
     try {
-      const res = await accountsApi.resendRegistrationOtp(createdResult.primaryEmail);
-      if (res.devOtp) {
-        setCreatedResult((prev) => (prev ? { ...prev, otpCode: res.devOtp || '' } : prev));
-      }
-      toast('success', `Yeni 6 rəqəmli OTP kodu göndərildi (${res.targetEmail})`);
+      const res = createdResult.uid
+        ? await accountsApi.adminResendAccountOtp(createdResult.uid)
+        : await accountsApi.resendRegistrationOtp(createdResult.primaryEmail!);
+      setCreatedResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              primaryEmail: res.targetEmail || prev.primaryEmail,
+              otpCode: res.devOtp || prev.otpCode,
+              delivery: res.delivery,
+            }
+          : prev,
+      );
+      const fb = formatDeliveryFeedback(
+        res.delivery,
+        res.targetEmail || createdResult.primaryEmail,
+        'Yeni 6 rəqəmli OTP kodu göndərildi',
+      );
+      toast(fb.ok ? 'success' : 'error', fb.message);
     } catch (err) {
       toast('error', extractAccountsError(err, 'OTP yenidən göndərilmədi'));
     } finally {
@@ -796,37 +818,52 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
               </div>
             )}
             {createdResult.verificationRequired && createdResult.primaryEmail && (
-              <form
-                onSubmit={handleVerifyBusinessOtp}
-                className="pt-2.5 mt-2 border-t border-white/15 flex flex-col sm:flex-row items-end gap-2"
-              >
-                <div className="flex-1 text-xs text-[#CCCCCC]">
-                  <p className="font-semibold text-[#DDF32C]">
-                    OTP Təsdiqi Gözləyir ({createdResult.primaryEmail})
-                  </p>
-                  <p className="text-[11px] mt-0.5">
-                    6 rəqəmli qeydiyyat OTP kodunu daxil edin ki, hesab dərhal aktivləşsin (`isActive: true`).
-                  </p>
-                </div>
-                <input
-                  type="text"
-                  placeholder="6 rəqəmli OTP"
-                  value={createdResult.otpCode || ''}
-                  onChange={(e) =>
-                    setCreatedResult((prev) => (prev ? { ...prev, otpCode: e.target.value } : prev))
-                  }
-                  className="h-9 px-3 w-36 rounded-[10px] bg-[#2C2C2C] border border-[#444444] text-xs font-mono text-white"
-                  required
-                />
-                <Button type="button" size="sm" variant="secondary" isLoading={otpBusy} onClick={handleResendBusinessOtp}>
-                  <RefreshCw className="h-3.5 w-3.5 mr-1" />
-                  Yenidən Göndər
-                </Button>
-                <Button type="submit" size="sm" variant="primary" isLoading={otpBusy}>
-                  <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-                  Aktivləşdir
-                </Button>
-              </form>
+              <div className="pt-2.5 mt-2 border-t border-white/15 space-y-2">
+                {createdResult.delivery && (
+                  <div
+                    className={`p-2 rounded-[8px] text-xs border ${
+                      createdResult.delivery.sent
+                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                        : 'bg-red-500/20 border-red-400/50 text-red-200'
+                    }`}
+                  >
+                    {createdResult.delivery.sent
+                      ? `OTP göndərildi (${createdResult.delivery.provider.toUpperCase()} → ${createdResult.primaryEmail})`
+                      : `OTP göndərilmədi (${createdResult.delivery.provider}): ${createdResult.delivery.error || 'SMTP xətası'}`}
+                  </div>
+                )}
+                <form
+                  onSubmit={handleVerifyBusinessOtp}
+                  className="flex flex-col sm:flex-row items-end gap-2"
+                >
+                  <div className="flex-1 text-xs text-[#CCCCCC]">
+                    <p className="font-semibold text-[#DDF32C]">
+                      OTP Təsdiqi Gözləyir ({createdResult.primaryEmail})
+                    </p>
+                    <p className="text-[11px] mt-0.5">
+                      6 rəqəmli qeydiyyat OTP kodunu daxil edin ki, hesab dərhal aktivləşsin (`isActive: true`).
+                    </p>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="6 rəqəmli OTP"
+                    value={createdResult.otpCode || ''}
+                    onChange={(e) =>
+                      setCreatedResult((prev) => (prev ? { ...prev, otpCode: e.target.value } : prev))
+                    }
+                    className="h-9 px-3 w-36 rounded-[10px] bg-[#2C2C2C] border border-[#444444] text-xs font-mono text-white"
+                    required
+                  />
+                  <Button type="button" size="sm" variant="secondary" isLoading={otpBusy} onClick={handleResendBusinessOtp}>
+                    <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                    Yenidən Göndər
+                  </Button>
+                  <Button type="submit" size="sm" variant="primary" isLoading={otpBusy}>
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                    Aktivləşdir
+                  </Button>
+                </form>
+              </div>
             )}
             {createdResult.otpVerified && !createdResult.inviteUrl && (
               <p className="text-xs text-emerald-400 flex items-center gap-1.5 pt-1">
@@ -1156,6 +1193,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                             title="Qeydiyyat OTP-sini təsdiqlə / yenidən göndər"
                             onClick={() =>
                               setCreatedResult({
+                                uid: acc.uid,
                                 companyName: compName,
                                 tenantId: erpRole?.tenantId || 'global',
                                 email: acc.email || '',

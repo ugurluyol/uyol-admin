@@ -26,13 +26,14 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
-import { accountsApi, extractAccountsError } from '../../api/accounts.api';
+import { accountsApi, extractAccountsError, formatDeliveryFeedback } from '../../api/accounts.api';
 import {
   CENTRAL_CREATOR_TYPES,
   CENTRAL_SYSTEM_CODES,
   OTP_REQUIRED_ROLE_CODES,
   type CentralAccount,
   type CentralAccountRole,
+  type CentralDeliveryResult,
   type CentralRoleDefinition,
 } from '../../types/accounts';
 
@@ -131,7 +132,13 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
   const [creating, setCreating] = useState(false);
 
   // Registration OTP Activation Banner/Panel
-  const [otpPanel, setOtpPanel] = useState<{ email: string; code: string; accountLabel: string } | null>(null);
+  const [otpPanel, setOtpPanel] = useState<{
+    uid?: string;
+    email: string;
+    code: string;
+    accountLabel: string;
+    delivery?: CentralDeliveryResult;
+  } | null>(null);
   const [otpBusy, setOtpBusy] = useState(false);
 
   // Invite Account panel
@@ -235,14 +242,18 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
       });
       if (created.verificationRequired) {
         const target = created.targetEmail || resolvedPrimary;
-        toast(
-          'info',
-          `Hesab yaradıldı, lakin aktivləşmə üçün ${target} ünvanına göndərilən 6 rəqəmli OTP təsdiqi tələb olunur`,
+        const fb = formatDeliveryFeedback(
+          created.delivery,
+          target,
+          'Hesab yaradıldı və 6 rəqəmli OTP göndərildi',
         );
+        toast(fb.ok ? 'info' : 'error', fb.message);
         setOtpPanel({
+          uid: created.uid,
           email: target,
           code: created.devOtp || '',
           accountLabel: created.fullName || created.email || target,
+          delivery: created.delivery,
         });
       } else {
         toast('success', 'Hesab accounts.uyol.app sistemində yaradıldı');
@@ -280,14 +291,28 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
   };
 
   const handleResendOtp = async () => {
-    if (!otpPanel || !otpPanel.email.trim()) return;
+    if (!otpPanel || (!otpPanel.uid && !otpPanel.email.trim())) return;
     setOtpBusy(true);
     try {
-      const res = await accountsApi.resendRegistrationOtp(otpPanel.email.trim().toLowerCase());
-      if (res.devOtp) {
-        setOtpPanel((prev) => (prev ? { ...prev, code: res.devOtp || '' } : prev));
-      }
-      toast('success', `Yeni 6 rəqəmli OTP kodu göndərildi (${res.targetEmail})`);
+      const res = otpPanel.uid
+        ? await accountsApi.adminResendAccountOtp(otpPanel.uid)
+        : await accountsApi.resendRegistrationOtp(otpPanel.email.trim().toLowerCase());
+      setOtpPanel((prev) =>
+        prev
+          ? {
+              ...prev,
+              email: res.targetEmail || prev.email,
+              code: res.devOtp || prev.code,
+              delivery: res.delivery,
+            }
+          : prev,
+      );
+      const fb = formatDeliveryFeedback(
+        res.delivery,
+        res.targetEmail || otpPanel.email,
+        'Yeni 6 rəqəmli OTP kodu göndərildi',
+      );
+      toast(fb.ok ? 'success' : 'error', fb.message);
     } catch (err) {
       toast('error', extractAccountsError(err, 'OTP yenidən göndərilmədi'));
     } finally {
@@ -319,7 +344,8 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
       setInvPhone('');
       setInvFirst('');
       setInvLast('');
-      toast('success', `Dəvət yaradıldı: ${res.target}`);
+      const fb = formatDeliveryFeedback(res.delivery, res.target, 'Dəvət yaradıldı və göndərildi');
+      toast(fb.ok ? 'success' : 'error', fb.message);
     } catch (err) {
       toast('error', extractAccountsError(err, 'Dəvət yaradılmadı'));
     } finally {
@@ -902,6 +928,19 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
               <X className="h-4 w-4" />
             </button>
           </div>
+          {otpPanel.delivery && (
+            <div
+              className={`p-2.5 rounded-[8px] text-xs border ${
+                otpPanel.delivery.sent
+                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                  : 'bg-red-500/20 border-red-400/50 text-red-200'
+              }`}
+            >
+              {otpPanel.delivery.sent
+                ? `Çatdırılma uğurludur (${otpPanel.delivery.provider.toUpperCase()} → ${otpPanel.email})`
+                : `Çatdırılma xətası (${otpPanel.delivery.provider}): ${otpPanel.delivery.error || 'SMTP göndərişi uğursuz oldu'}`}
+            </div>
+          )}
           <form onSubmit={handleVerifyOtp} className="flex flex-col sm:flex-row gap-2.5 items-end">
             <div className="flex-1">
               <label className="block text-[11px] text-[#CCCCCC] mb-1">Əsas E-poçt (`primaryEmail`)</label>
@@ -1186,6 +1225,7 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                                 title="Qeydiyyat OTP-sini təsdiqlə / yenidən göndər"
                                 onClick={() =>
                                   setOtpPanel({
+                                    uid: acc.uid,
                                     email: otpTargetEmail,
                                     code: '',
                                     accountLabel: acc.fullName || acc.email || otpTargetEmail,

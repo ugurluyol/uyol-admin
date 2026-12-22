@@ -31,6 +31,7 @@ import type {
   AccountsHubHealth,
   CentralAccount,
   CentralAuditLog,
+  CentralNotificationStatus,
   CentralRoleDefinition,
   CentralServiceClient,
   CentralWebhook,
@@ -73,6 +74,7 @@ export const AccountsHub: React.FC = () => {
   const [roles, setRoles] = useState<CentralRoleDefinition[]>([]);
   const [serviceClients, setServiceClients] = useState<CentralServiceClient[]>([]);
   const [webhooks, setWebhooks] = useState<CentralWebhook[]>([]);
+  const [notificationStatus, setNotificationStatus] = useState<CentralNotificationStatus | null>(null);
   const [auditLogs, setAuditLogs] = useState<CentralAuditLog[]>([]);
 
   const loadHealth = useCallback(async () => {
@@ -91,7 +93,7 @@ export const AccountsHub: React.FC = () => {
 
     setLoading(true);
     try {
-      const [accRes, rolesRes, logsRes, scRes, whRes] = await Promise.allSettled([
+      const [accRes, rolesRes, logsRes, scRes, whRes, notifRes] = await Promise.allSettled([
         accountsApi.listAccounts({
           limit: 200,
           includeDeleted,
@@ -102,6 +104,7 @@ export const AccountsHub: React.FC = () => {
         accountsApi.listAuditLogs({ limit: 150 }),
         isSuperAdmin ? accountsApi.listServiceClients() : Promise.resolve([]),
         isSuperAdmin ? accountsApi.listWebhooks() : Promise.resolve({ items: [], supportedEvents: [] }),
+        isSuperAdmin ? accountsApi.getNotificationStatus() : Promise.resolve(null),
       ]);
 
       if (accRes.status === 'fulfilled') {
@@ -117,6 +120,7 @@ export const AccountsHub: React.FC = () => {
       if (logsRes.status === 'fulfilled') setAuditLogs(logsRes.value.items || []);
       if (scRes.status === 'fulfilled') setServiceClients(scRes.value || []);
       if (whRes.status === 'fulfilled') setWebhooks(whRes.value.items || []);
+      if (notifRes.status === 'fulfilled') setNotificationStatus(notifRes.value);
     } catch (err) {
       toast('error', extractAccountsError(err));
     } finally {
@@ -193,7 +197,7 @@ export const AccountsHub: React.FC = () => {
   const tabs: { key: TabKey; label: string; icon: React.ComponentType<{ className?: string }>; superOnly?: boolean }[] = [
     { key: 'accounts', label: `Hesablar (${totalAccounts})`, icon: Users },
     { key: 'roles', label: `Rollar (${roles.length})`, icon: Shield },
-    { key: 'integrations', label: 'Servis Klientləri & Webhook', icon: Webhook, superOnly: true },
+    { key: 'integrations', label: 'SMTP / OTP & İnteqrasiyalar', icon: Webhook, superOnly: true },
     { key: 'audit', label: 'Audit Logları', icon: Activity },
   ];
 
@@ -360,6 +364,20 @@ export const AccountsHub: React.FC = () => {
         </div>
       ) : (
         <>
+          {/* Warning banner if accounts.uyol.app SMTP / Email provider is NOT configured */}
+          {isSuperAdmin && notificationStatus && !notificationStatus.email.configured && (
+            <Card className="p-4 border-l-4 border-l-red-500 bg-red-50/70 dark:bg-red-950/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs sm:text-sm text-red-800 dark:text-red-200">
+                <strong>Diqqət — OTP E-poçt Provideri Konfiqurasiya Olunmayıb:</strong>{' '}
+                <code>accounts.uyol.app</code> serverində <code>SMTP_HOST</code> və ya{' '}
+                <code>EMAIL_WEBHOOK_URL</code> təyin edilmədiyinə görə OTP kodları e-poçtla getməyəcək.
+              </div>
+              <Button size="sm" variant="primary" onClick={() => setActiveTab('integrations')}>
+                SMTP Diaqnostikasına Bax
+              </Button>
+            </Card>
+          )}
+
           {/* Summary KPIs */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-4">
@@ -435,6 +453,7 @@ export const AccountsHub: React.FC = () => {
                 <AccountsIntegrationsTab
                   serviceClients={serviceClients}
                   webhooks={webhooks}
+                  notificationStatus={notificationStatus}
                   onRefresh={loadAll}
                 />
               )}

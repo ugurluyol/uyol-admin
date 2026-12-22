@@ -4,7 +4,9 @@ import type {
   CentralAccount,
   CentralAccountRole,
   CentralAuditLog,
+  CentralDeliveryResult,
   CentralMfaSetupResponse,
+  CentralNotificationStatus,
   CentralRoleDefinition,
   CentralServiceClient,
   CentralSession,
@@ -53,13 +55,13 @@ export const clearStoredAccountsSession = () => {
 const accountsClient = axios.create({
   baseURL: '/mail-api/accounts-hub/proxy',
   headers: { 'Content-Type': 'application/json' },
-  timeout: 22000,
+  timeout: 40000,
 });
 
 const publicAccountsClient = axios.create({
   baseURL: '/mail-api/accounts-hub/public',
   headers: { 'Content-Type': 'application/json' },
-  timeout: 18000,
+  timeout: 40000,
 });
 
 accountsClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
@@ -122,6 +124,37 @@ export function extractAccountsError(err: unknown, fallback = 'accounts.uyol.app
   return err instanceof Error ? err.message : fallback;
 }
 
+export function formatDeliveryFeedback(
+  delivery?: CentralDeliveryResult,
+  target?: string | null,
+  defaultSuccess = 'OTP kodu göndərildi',
+): { ok: boolean; message: string } {
+  if (!delivery) {
+    return {
+      ok: true,
+      message: target ? `${defaultSuccess} (${target})` : defaultSuccess,
+    };
+  }
+  if (delivery.sent) {
+    const via = delivery.provider ? ` [${delivery.provider.toUpperCase()}]` : '';
+    return {
+      ok: true,
+      message: target ? `${defaultSuccess}: ${target}${via}` : `${defaultSuccess}${via}`,
+    };
+  }
+  if (delivery.provider === 'unconfigured') {
+    return {
+      ok: false,
+      message:
+        'OTP yaradıldı, lakin accounts.uyol.app-da SMTP / Email provider konfiqurasiya olunmayıb. "Mərkəzi Hesablar → Servis Klientləri & Bildirişlər" bölməsindən SMTP statusunu yoxlayın.',
+    };
+  }
+  return {
+    ok: false,
+    message: `OTP yaradıldı, lakin göndərilmədi (${delivery.provider || 'smtp'}): ${delivery.error || 'Naməlum SMTP xətası'}`,
+  };
+}
+
 export const accountsApi = {
   // Health
   getHealth: async (): Promise<AccountsHubHealth> => {
@@ -165,6 +198,7 @@ export const accountsApi = {
     message?: string;
     targetEmail?: string;
     expiresInSeconds?: number;
+    delivery?: CentralDeliveryResult;
     devOtp?: string;
     devResetToken?: string;
     devToken?: string;
@@ -207,6 +241,7 @@ export const accountsApi = {
     ok: boolean;
     targetEmail: string;
     expiresInSeconds?: number;
+    delivery?: CentralDeliveryResult;
     devOtp?: string;
   }> => {
     const { data } = await publicAccountsClient.post('/api/v1/auth/registration/resend-otp', {
@@ -276,7 +311,12 @@ export const accountsApi = {
     return data;
   },
 
-  requestEmailVerify: async (): Promise<{ ok: boolean; target?: string; devCode?: string }> => {
+  requestEmailVerify: async (): Promise<{
+    ok: boolean;
+    target?: string;
+    delivery?: CentralDeliveryResult;
+    devCode?: string;
+  }> => {
     const { data } = await accountsClient.post('/api/v1/auth/verify-email/request');
     return data;
   },
@@ -286,7 +326,12 @@ export const accountsApi = {
     return data;
   },
 
-  requestPhoneVerify: async (): Promise<{ ok: boolean; target?: string; devCode?: string }> => {
+  requestPhoneVerify: async (): Promise<{
+    ok: boolean;
+    target?: string;
+    delivery?: CentralDeliveryResult;
+    devCode?: string;
+  }> => {
     const { data } = await accountsClient.post('/api/v1/auth/verify-phone/request');
     return data;
   },
@@ -299,7 +344,13 @@ export const accountsApi = {
   requestEmailChange: async (
     newEmail: string,
     currentPassword: string,
-  ): Promise<{ ok: boolean; target: string; expiresInSeconds: number; devCode?: string }> => {
+  ): Promise<{
+    ok: boolean;
+    target: string;
+    expiresInSeconds: number;
+    delivery?: CentralDeliveryResult;
+    devCode?: string;
+  }> => {
     const { data } = await accountsClient.post('/api/v1/accounts/me/change-email/request', {
       newEmail,
       currentPassword,
@@ -470,6 +521,20 @@ export const accountsApi = {
     return data;
   },
 
+  adminResendAccountOtp: async (
+    uid: string,
+  ): Promise<{
+    ok: boolean;
+    uid: string;
+    targetEmail: string;
+    expiresInSeconds: number;
+    delivery?: CentralDeliveryResult;
+    devOtp?: string;
+  }> => {
+    const { data } = await accountsClient.post(`/api/v1/admin/accounts/${uid}/resend-otp`);
+    return data;
+  },
+
   inviteAccount: async (payload: {
     email?: string;
     phoneNumber?: string;
@@ -481,9 +546,23 @@ export const accountsApi = {
     invitationId: string;
     target: string;
     expiresAt: string;
+    delivery?: CentralDeliveryResult;
     inviteToken?: string;
   }> => {
     const { data } = await accountsClient.post('/api/v1/admin/invitations', payload);
+    return data;
+  },
+
+  // Notifications & SMTP Diagnostics (SuperAdmin)
+  getNotificationStatus: async (): Promise<CentralNotificationStatus> => {
+    const { data } = await accountsClient.get<CentralNotificationStatus>('/api/v1/admin/notifications/status');
+    return data;
+  },
+
+  sendTestEmail: async (
+    toEmail: string,
+  ): Promise<{ ok: boolean; toEmail: string; delivery: CentralDeliveryResult }> => {
+    const { data } = await accountsClient.post('/api/v1/admin/notifications/test-email', { toEmail });
     return data;
   },
 

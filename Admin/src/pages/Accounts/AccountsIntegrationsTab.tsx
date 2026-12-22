@@ -1,5 +1,18 @@
 import React, { useState } from 'react';
-import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, Webhook, X } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  KeyRound,
+  Mail,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+  Webhook,
+  X,
+  XCircle,
+} from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -10,6 +23,8 @@ import {
   CENTRAL_SERVICE_SCOPES,
   CENTRAL_SYSTEM_CODES,
   CENTRAL_WEBHOOK_EVENTS,
+  type CentralDeliveryResult,
+  type CentralNotificationStatus,
   type CentralServiceClient,
   type CentralWebhook,
 } from '../../types/accounts';
@@ -17,15 +32,25 @@ import {
 interface AccountsIntegrationsTabProps {
   serviceClients: CentralServiceClient[];
   webhooks: CentralWebhook[];
+  notificationStatus: CentralNotificationStatus | null;
   onRefresh: () => Promise<void>;
 }
 
 export const AccountsIntegrationsTab: React.FC<AccountsIntegrationsTabProps> = ({
   serviceClients,
   webhooks,
+  notificationStatus,
   onRefresh,
 }) => {
   const { toast } = useToast();
+
+  // SMTP / Notification Diagnostics & Test Email
+  const [testEmailAddr, setTestEmailAddr] = useState('');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [lastTestResult, setLastTestResult] = useState<{
+    toEmail: string;
+    delivery: CentralDeliveryResult;
+  } | null>(null);
 
   // Service client form
   const [clientName, setClientName] = useState('');
@@ -43,6 +68,32 @@ export const AccountsIntegrationsTab: React.FC<AccountsIntegrationsTabProps> = (
 
   const toggleItem = (list: string[], setList: (v: string[]) => void, item: string) => {
     setList(list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+  };
+
+  const handleSendTestEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testEmailAddr.trim()) {
+      toast('error', 'Test e-poçt ünvanını daxil edin');
+      return;
+    }
+    setSendingTestEmail(true);
+    setLastTestResult(null);
+    try {
+      const res = await accountsApi.sendTestEmail(testEmailAddr.trim().toLowerCase());
+      setLastTestResult({ toEmail: res.toEmail, delivery: res.delivery });
+      if (res.ok && res.delivery.sent) {
+        toast('success', `Test e-poçtu göndərildi: ${res.toEmail} (${res.delivery.provider})`);
+      } else {
+        toast(
+          'error',
+          `Test e-poçtu göndərilmədi (${res.delivery.provider}): ${res.delivery.error || 'SMTP xətası'}`,
+        );
+      }
+    } catch (err) {
+      toast('error', extractAccountsError(err, 'Test e-poçtu göndərilmədi'));
+    } finally {
+      setSendingTestEmail(false);
+    }
   };
 
   const handleCreateClient = async (e: React.FormEvent) => {
@@ -182,6 +233,114 @@ export const AccountsIntegrationsTab: React.FC<AccountsIntegrationsTabProps> = (
           </div>
         </div>
       )}
+
+      {/* OTP & Notifications (SMTP / Webhook / SMS) Diagnostics */}
+      <Card className="p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
+              <Mail className="h-4 w-4" />
+              OTP & E-poçt Çatdırılma Diaqnostikası (accounts.uyol.app)
+            </h3>
+            <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
+              Qeydiyyat OTP, şifrə sıfırlama və dəvət məktublarının SMTP/Webhook konfiqurasiyasını yoxlayın və canlı test göndərin
+            </p>
+          </div>
+          <Button size="sm" variant="secondary" onClick={onRefresh}>
+            <RefreshCw className="h-3.5 w-3.5 mr-1" />
+            Statusu Yenilə
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="p-4 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#F2F2F7]/60 dark:bg-[#1E1E1E]/60 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-[#333333] dark:text-[#F2F2F2]">E-poçt (OTP & Dəvət)</span>
+              <Badge variant={notificationStatus?.email.configured ? 'success' : 'danger'}>
+                {notificationStatus?.email.configured
+                  ? `Aktiv (${notificationStatus.email.provider.toUpperCase()})`
+                  : 'Konfiqurasiya olunmayıb'}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-2 gap-y-1 text-[#666666] dark:text-[#B5B5B5]">
+              <span>SMTP Host:</span>
+              <span className="font-mono text-right text-[#333333] dark:text-[#F2F2F2]">
+                {notificationStatus?.email.smtpHost
+                  ? `${notificationStatus.email.smtpHost}:${notificationStatus.email.smtpPort ?? ''}`
+                  : '—'}
+              </span>
+              <span>Şifrələmə:</span>
+              <span className="font-mono text-right text-[#333333] dark:text-[#F2F2F2]">
+                {notificationStatus?.email.smtpUseSsl
+                  ? 'SSL/TLS'
+                  : notificationStatus?.email.smtpUseTls
+                    ? 'STARTTLS'
+                    : 'Yoxdur'}
+              </span>
+              <span>Göndərən:</span>
+              <span className="font-mono text-right truncate text-[#333333] dark:text-[#F2F2F2]">
+                {notificationStatus?.email.fromEmail || '—'}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#F2F2F7]/60 dark:bg-[#1E1E1E]/60 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-[#333333] dark:text-[#F2F2F2]">SMS Provideri</span>
+              <Badge variant={notificationStatus?.sms.configured ? 'success' : 'slate'}>
+                {notificationStatus?.sms.configured
+                  ? `Aktiv (${notificationStatus.sms.provider.toUpperCase()})`
+                  : 'Konfiqurasiya olunmayıb'}
+              </Badge>
+            </div>
+            <form onSubmit={handleSendTestEmail} className="pt-2 space-y-2">
+              <label className="block text-[11px] font-medium text-[#3A3A3A] dark:text-[#CCCCCC]">
+                Canlı SMTP Test E-poçtu Göndər
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  value={testEmailAddr}
+                  onChange={(e) => setTestEmailAddr(e.target.value)}
+                  placeholder="test@uyol.app"
+                  required
+                  className="flex-1 h-9 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#262626] text-xs"
+                />
+                <Button type="submit" size="sm" variant="primary" isLoading={sendingTestEmail}>
+                  <Send className="h-3.5 w-3.5 mr-1" />
+                  Test Göndər
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        {lastTestResult && (
+          <div
+            className={`p-3.5 rounded-[10px] border text-xs flex items-start gap-2.5 ${
+              lastTestResult.delivery.sent
+                ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                : 'border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-950/30 text-red-800 dark:text-red-200'
+            }`}
+          >
+            {lastTestResult.delivery.sent ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            ) : (
+              <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-0.5">
+              <p className="font-semibold">
+                {lastTestResult.delivery.sent
+                  ? `Uğurla göndərildi → ${lastTestResult.toEmail} (${lastTestResult.delivery.provider})`
+                  : `Göndərilmədi → ${lastTestResult.toEmail} (${lastTestResult.delivery.provider})`}
+              </p>
+              {lastTestResult.delivery.error && (
+                <p className="font-mono text-[11px] break-all">{lastTestResult.delivery.error}</p>
+              )}
+            </div>
+          </div>
+        )}
+      </Card>
 
       {/* Service Clients */}
       <Card className="p-6 space-y-5">

@@ -14,6 +14,30 @@ export interface CentralAccountCreator {
   label: string;
 }
 
+export interface CentralDeliveryResult {
+  channel: 'email' | 'sms' | string;
+  sent: boolean;
+  provider: 'smtp' | 'webhook' | 'observer' | 'unconfigured' | string;
+  error?: string | null;
+}
+
+export interface CentralNotificationStatus {
+  email: {
+    configured: boolean;
+    provider: string;
+    smtpHost?: string | null;
+    smtpPort?: number | null;
+    smtpUseTls?: boolean;
+    smtpUseSsl?: boolean;
+    fromEmail?: string | null;
+    fromName?: string | null;
+  };
+  sms: {
+    configured: boolean;
+    provider: string;
+  };
+}
+
 export interface CentralAccount {
   uid: string;
   email?: string | null;
@@ -45,6 +69,7 @@ export interface CentralAccount {
   verificationRequired?: boolean;
   targetEmail?: string | null;
   expiresInSeconds?: number;
+  delivery?: CentralDeliveryResult;
   devOtp?: string;
 }
 

@@ -326,6 +326,18 @@ class AccountsHubSecurityTests(unittest.TestCase):
             build_accounts_upstream_url("api/v1/auth/registration/resend-otp", base_url="https://accounts.uyol.app"),
             "https://accounts.uyol.app/api/v1/auth/registration/resend-otp",
         )
+        self.assertEqual(
+            build_accounts_upstream_url("api/v1/admin/accounts/uid-123/resend-otp", base_url="https://accounts.uyol.app"),
+            "https://accounts.uyol.app/api/v1/admin/accounts/uid-123/resend-otp",
+        )
+        self.assertEqual(
+            build_accounts_upstream_url("api/v1/admin/notifications/status", base_url="https://accounts.uyol.app"),
+            "https://accounts.uyol.app/api/v1/admin/notifications/status",
+        )
+        self.assertEqual(
+            build_accounts_upstream_url("api/v1/admin/notifications/test-email", base_url="https://accounts.uyol.app"),
+            "https://accounts.uyol.app/api/v1/admin/notifications/test-email",
+        )
 
 
 class HeadlessMailProxyTests(unittest.TestCase):

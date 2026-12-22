@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/ui/Toast';
-import { accountsApi, extractAccountsError } from '../../api/accounts.api';
+import { accountsApi, extractAccountsError, formatDeliveryFeedback } from '../../api/accounts.api';
 import type { CentralMfaSetupResponse, CentralSession } from '../../types/accounts';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -227,7 +227,8 @@ export const AccountsSecuritySection: React.FC = () => {
       const res = await accountsApi.requestEmailChange(newEmailVal.trim(), emailChangePw);
       if (res.devCode) setEmailChangeOtp(res.devCode);
       setEmailChangeStep('confirm');
-      toast('success', `Təsdiq OTP kodu yaradıldı (${res.target})`);
+      const fb = formatDeliveryFeedback(res.delivery, res.target, 'Təsdiq OTP kodu göndərildi');
+      toast(fb.ok ? 'success' : 'error', fb.message);
     } catch (err) {
       toast('error', extractAccountsError(err));
     } finally {
@@ -260,7 +261,8 @@ export const AccountsSecuritySection: React.FC = () => {
         if (step === 'request') {
           const r = await accountsApi.requestEmailVerify();
           if (r.devCode) setEmailOtpCode(r.devCode);
-          toast('success', 'E-poçt təsdiq kodu göndərildi');
+          const fb = formatDeliveryFeedback(r.delivery, r.target, 'E-poçt təsdiq kodu göndərildi');
+          toast(fb.ok ? 'success' : 'error', fb.message);
         } else {
           await accountsApi.confirmEmailVerify(emailOtpCode.trim());
           setEmailOtpCode('');
@@ -271,7 +273,8 @@ export const AccountsSecuritySection: React.FC = () => {
         if (step === 'request') {
           const r = await accountsApi.requestPhoneVerify();
           if (r.devCode) setPhoneOtpCode(r.devCode);
-          toast('success', 'Telefon təsdiq kodu göndərildi');
+          const fb = formatDeliveryFeedback(r.delivery, r.target, 'Telefon təsdiq kodu göndərildi');
+          toast(fb.ok ? 'success' : 'error', fb.message);
         } else {
           await accountsApi.confirmPhoneVerify(phoneOtpCode.trim());
           setPhoneOtpCode('');

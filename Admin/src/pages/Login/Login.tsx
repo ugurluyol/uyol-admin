@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/ui/Toast';
-import { accountsApi, extractAccountsError } from '../../api/accounts.api';
+import { accountsApi, extractAccountsError, formatDeliveryFeedback } from '../../api/accounts.api';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
@@ -125,12 +125,17 @@ export const Login: React.FC = () => {
     setIsSubmitting(true);
     try {
       const res = await accountsApi.forgotPassword(forgotIdentifier.trim());
-      toast(
-        'success',
-        res.targetEmail
-          ? `6 rəqəmli şifrə bərpa OTP kodu ${res.targetEmail} ünvanına göndərildi`
-          : res.message || 'Şifrə bərpa OTP kodu əsas e-poçt ünvanına göndərildi',
-      );
+      if (res.delivery && !res.delivery.sent) {
+        const fb = formatDeliveryFeedback(res.delivery, res.targetEmail, 'Şifrə bərpa OTP kodu göndərildi');
+        toast('error', fb.message);
+      } else {
+        toast(
+          'success',
+          res.targetEmail
+            ? `6 rəqəmli şifrə bərpa OTP kodu ${res.targetEmail} ünvanına göndərildi`
+            : res.message || 'Şifrə bərpa OTP kodu əsas e-poçt ünvanına göndərildi',
+        );
+      }
       if (res.targetEmail) {
         setResetEmail(res.targetEmail);
       } else if (forgotIdentifier.includes('@')) {
@@ -201,7 +206,12 @@ export const Login: React.FC = () => {
     try {
       const res = await accountsApi.resendRegistrationOtp(otpEmail.trim().toLowerCase());
       if (res.devOtp) setOtpCode(res.devOtp);
-      toast('success', `Yeni 6 rəqəmli qeydiyyat OTP kodu göndərildi (${res.targetEmail})`);
+      const fb = formatDeliveryFeedback(
+        res.delivery,
+        res.targetEmail,
+        'Yeni 6 rəqəmli qeydiyyat OTP kodu göndərildi',
+      );
+      toast(fb.ok ? 'success' : 'error', fb.message);
     } catch (error) {
       toast('error', extractAccountsError(error, 'OTP yenidən göndərilmədi'));
     } finally {
