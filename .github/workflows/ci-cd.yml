@@ -448,6 +448,16 @@ jobs:
           rsync -az --delete \
             --exclude='.env' \
             --exclude='docker-compose.yml' \
+            --exclude='data' \
+            --exclude='data/' \
+            --exclude='dms-config' \
+            --exclude='dms-config/' \
+            --exclude='mail-data' \
+            --exclude='mail-data/' \
+            --exclude='logs' \
+            --exclude='logs/' \
+            --exclude='*.key' \
+            --exclude='*.db' \
             --exclude='__pycache__' \
             --exclude='*.pyc' \
             --exclude='.venv' \
