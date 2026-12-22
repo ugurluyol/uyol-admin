@@ -346,6 +346,7 @@ export const accountsApi = {
     language?: string;
     isActive?: boolean;
     isVerified?: boolean;
+    metadata?: Record<string, unknown>;
     roles: CentralAccountRole[];
   }): Promise<CentralAccount> => {
     const { data } = await accountsClient.post<CentralAccount>('/api/v1/admin/accounts', payload);
@@ -362,6 +363,7 @@ export const accountsApi = {
       lastName?: string;
       isActive?: boolean;
       isVerified?: boolean;
+      metadata?: Record<string, unknown>;
       roles?: CentralAccountRole[];
     },
   ): Promise<CentralAccount> => {

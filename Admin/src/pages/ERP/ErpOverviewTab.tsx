@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Coins,
   Globe,
-  KeyRound,
   Mail,
   RefreshCw,
   Server,
@@ -21,26 +20,21 @@ import { useToast } from '../../components/ui/Toast';
 import { erpApi, extractErpError } from '../../api/erp.api';
 import {
   ERP_SERVICES_CATALOG,
-  type ErpAccount,
   type ErpAdminConfig,
   type ErpCurrencyItem,
-  type ErpEmailDomain,
-  type ErpMailbox,
-  type ErpPasswordResetRequest,
   type ErpProxyHealthResponse,
-  type ErpRole,
 } from '../../types/erp';
+import type { CentralAccount, CentralRoleDefinition } from '../../types/accounts';
+import type { HeadlessMailbox } from '../../types/headlessMail';
 
 interface ErpOverviewTabProps {
   loading: boolean;
   health: ErpProxyHealthResponse | null;
   config: ErpAdminConfig | null;
   currencies: ErpCurrencyItem[];
-  accounts: ErpAccount[];
-  roles: ErpRole[];
-  domains: ErpEmailDomain[];
-  mailboxes: ErpMailbox[];
-  resetRequests: ErpPasswordResetRequest[];
+  erpAccounts: CentralAccount[];
+  erpRoles: CentralRoleDefinition[];
+  mailboxes: HeadlessMailbox[];
   onRefresh: () => Promise<void>;
   onNavigateTab: (path: string) => void;
 }
@@ -52,32 +46,35 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
   health,
   config,
   currencies,
-  accounts,
-  roles,
-  domains,
+  erpAccounts,
+  erpRoles,
   mailboxes,
-  resetRequests,
   onRefresh,
   onNavigateTab,
 }) => {
   const { toast } = useToast();
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'info') => toast(type, msg);
   const [savingConfig, setSavingConfig] = useState(false);
 
-  const ownersCount = accounts.filter((a) => a.role_code === 'owner').length;
-  const activeCount = accounts.filter((a) => a.status === 'active').length;
-  const pendingPwCount = accounts.filter((a) => a.status === 'pending_password').length;
-  const pendingResets = resetRequests.filter((r) => r.status === 'pending').length;
+  const businessAdminsCount = erpAccounts.filter((a) =>
+    a.roles.some((r) => r.role === 'ERP_BUSINESS_ADMIN'),
+  ).length;
+  const uniqueTenantsCount = new Set(
+    erpAccounts
+      .flatMap((a) => a.roles)
+      .filter((r) => r.systemCode === 'ERP' && r.tenantId)
+      .map((r) => r.tenantId),
+  ).size;
+  const activeCount = erpAccounts.filter((a) => a.isActive && !a.deletedAt).length;
 
   const toggleModule = async (field: 'finance_service_enabled' | 'hr_service_enabled') => {
     if (!config) return;
     setSavingConfig(true);
     try {
       await erpApi.patchConfig({ [field]: !config[field] });
-      showToast('ERP platforma konfiqurasiyası yeniləndi', 'success');
+      toast('success', 'ERP platforma konfiqurasiyası yeniləndi');
       await onRefresh();
     } catch (err) {
-      showToast(extractErpError(err), 'error');
+      toast('error', extractErpError(err));
     } finally {
       setSavingConfig(false);
     }
@@ -98,31 +95,31 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
 
   const kpis = [
     {
-      label: 'Şirkət Sahibkarları',
-      value: formatNum(ownersCount),
-      sub: `${formatNum(accounts.length)} ümumi ERP hesabı`,
+      label: 'Şirkət Biznes Adminləri',
+      value: formatNum(businessAdminsCount),
+      sub: `${formatNum(uniqueTenantsCount)} qeydiyyatlı şirkət (tenant)`,
       icon: Building2,
       actionPath: '/erp/tenants',
     },
     {
-      label: 'Aktiv İstifadəçilər',
+      label: 'Aktiv ERP Hesabları',
       value: formatNum(activeCount),
-      sub: `${formatNum(pendingPwCount)} şifrə təyini gözləyir`,
+      sub: `${formatNum(erpAccounts.length)} ümumi ERP hesabı (accounts.uyol.app)`,
       icon: Users,
       actionPath: '/erp/users',
     },
     {
-      label: 'E-poçt Qutuları & Domenlər',
+      label: 'Poçt Qutuları (mail.uyol.app)',
       value: formatNum(mailboxes.length),
-      sub: `${formatNum(domains.length)} qoşulmuş domen`,
+      sub: 'Vahid accounts.uyol.app girişi',
       icon: Mail,
       actionPath: '/erp/email',
     },
     {
-      label: 'Gözləyən Təsdiqlər',
-      value: formatNum(pendingResets),
-      sub: `${formatNum(roles.length)} aktiv RBAC rolu`,
-      icon: KeyRound,
+      label: 'ERP Rolları',
+      value: formatNum(erpRoles.length),
+      sub: `${health ? `${health.onlineCount}/${health.totalCount}` : '—'} mikroservis aktiv`,
+      icon: ShieldCheck,
       actionPath: '/erp/audit',
     },
   ];
@@ -309,7 +306,7 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
           <div className="pt-2 border-t border-[#E6E6E6] dark:border-[#333333] flex flex-wrap gap-2">
             <Button size="sm" variant="primary" onClick={() => onNavigateTab('/erp/tenants')}>
               <Globe className="h-3.5 w-3.5 mr-1.5" />
-              Yeni Şirkət / Sahibkar Yarat
+              Yeni Şirkət Biznes Admini Aç
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onNavigateTab('/erp/audit')}>
               <Activity className="h-3.5 w-3.5 mr-1.5" />

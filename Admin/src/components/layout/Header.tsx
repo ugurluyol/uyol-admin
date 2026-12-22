@@ -60,7 +60,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
 
   const getPageTitle = () => {
     const path = location.pathname;
-    if (path.startsWith('/erp/tenants')) return 'ERP — Tenantlar və DNS';
+    if (path.startsWith('/erp/tenants')) return 'ERP — Şirkətlər & Biznes Adminlər';
     if (path.startsWith('/erp/users')) return 'ERP — İstifadəçilər';
     if (path.startsWith('/erp/email')) return 'ERP — E-poçt';
     if (path.startsWith('/erp/audit')) return 'ERP — Audit və Dəstək';

@@ -1,28 +1,64 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Building2,
   Check,
   Copy,
-  ExternalLink,
-  Globe,
-  Link2,
-  Mail,
+  KeyRound,
+  LogOut,
+  MailPlus,
   Plus,
   RefreshCw,
-  Trash2,
+  Search,
+  Sparkles,
+  UserCheck,
+  UserX,
+  X,
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
-import { erpApi, extractErpError } from '../../api/erp.api';
-import type { ErpAccount, ErpEmailDomain } from '../../types/erp';
+import { accountsApi, extractAccountsError } from '../../api/accounts.api';
+import { headlessMailApi } from '../../api/headlessMail.api';
+import type { CentralAccount } from '../../types/accounts';
 
 interface ErpTenantsDnsTabProps {
-  accounts: ErpAccount[];
-  domains: ErpEmailDomain[];
+  erpAccounts: CentralAccount[];
   onRefresh: () => Promise<void>;
+}
+
+function slugifyTenant(name: string): string {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/ə/g, 'e')
+    .replace(/ı/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36);
+  return cleaned ? `tenant-${cleaned}` : '';
+}
+
+function generateStrongPassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const all = upper + lower + digits + symbols;
+  let pw =
+    upper[Math.floor(Math.random() * upper.length)] +
+    lower[Math.floor(Math.random() * lower.length)] +
+    digits[Math.floor(Math.random() * digits.length)] +
+    symbols[Math.floor(Math.random() * symbols.length)];
+  for (let i = 0; i < 8; i++) {
+    pw += all[Math.floor(Math.random() * all.length)];
+  }
+  return pw.split('').sort(() => Math.random() - 0.5).join('');
 }
 
 const formatDate = (iso?: string | null) => {
@@ -39,443 +75,575 @@ const formatDate = (iso?: string | null) => {
 };
 
 export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
-  accounts,
-  domains,
+  erpAccounts,
   onRefresh,
 }) => {
   const { toast } = useToast();
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'info') => toast(type, msg);
 
-  // Create Owner / Company form
+  // Create Business Admin (ERP_BUSINESS_ADMIN) form
+  const [mode, setMode] = useState<'create' | 'invite'>('create');
   const [companyName, setCompanyName] = useState('');
-  const [fullName, setFullName] = useState('');
+  const [tenantId, setTenantId] = useState('');
+  const [tenantManuallyEdited, setTenantManuallyEdited] = useState(false);
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
-  const [personalEmail, setPersonalEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [position, setPosition] = useState('Təsisçi & Sahibkar');
-  const [creatingOwner, setCreatingOwner] = useState(false);
-  const [createdInvite, setCreatedInvite] = useState<{
-    email: string;
+  const [username, setUsername] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [password, setPassword] = useState('');
+  const [createMailbox, setCreateMailbox] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Created credentials/invite banner
+  const [createdResult, setCreatedResult] = useState<{
     companyName: string;
-    inviteUrl: string;
-    deliveryStatus: string;
+    tenantId: string;
+    email: string;
+    password?: string;
+    inviteUrl?: string;
+    mailboxCreated?: boolean;
   } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Add custom email domain
-  const [newDomain, setNewDomain] = useState('');
-  const [newDomainCompany, setNewDomainCompany] = useState('');
-  const [addingDomain, setAddingDomain] = useState(false);
+  // Search & Reset password
+  const [search, setSearch] = useState('');
+  const [pwTarget, setPwTarget] = useState<CentralAccount | null>(null);
+  const [resetPw, setResetPw] = useState('');
+  const [resettingPw, setResettingPw] = useState(false);
 
-  const owners = accounts.filter((a) => a.role_code === 'owner' || a.role_code === 'super_admin');
+  const businessAdmins = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return erpAccounts
+      .filter((a) =>
+        a.roles.some(
+          (r) =>
+            r.systemCode === 'ERP' &&
+            (r.role === 'ERP_BUSINESS_ADMIN' || r.role === 'ERP_ADMIN'),
+        ),
+      )
+      .filter((a) => {
+        if (!q) return true;
+        const company = String(a.metadata?.companyName || '').toLowerCase();
+        const tid = a.roles.find((r) => r.systemCode === 'ERP')?.tenantId?.toLowerCase() || '';
+        return (
+          company.includes(q) ||
+          tid.includes(q) ||
+          (a.email || '').toLowerCase().includes(q) ||
+          (a.fullName || '').toLowerCase().includes(q)
+        );
+      });
+  }, [erpAccounts, search]);
 
   const copyText = async (text: string, key: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      showToast('Kopyalandı', 'success');
+      toast('success', 'Kopyalandı');
       setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      showToast('Kopyalamaq mümkün olmadı', 'error');
+      toast('error', 'Kopyalamaq mümkün olmadı');
     }
   };
 
-  const handleCreateOwner = async (e: React.FormEvent) => {
+  const handleCompanyChange = (val: string) => {
+    setCompanyName(val);
+    if (!tenantManuallyEdited) {
+      setTenantId(slugifyTenant(val));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!companyName.trim() || !fullName.trim() || !email.trim()) {
-      showToast('Şirkət adı, Sahibkar adı və Korporativ e-poçt mütləqdir', 'error');
+    const resolvedTenant = (tenantId.trim() || slugifyTenant(companyName)).trim();
+    if (!companyName.trim() || !resolvedTenant || !email.trim()) {
+      toast('error', 'Şirkət adı, Tenant ID və E-poçt ünvanı mütləqdir');
       return;
     }
-    setCreatingOwner(true);
+
+    setSubmitting(true);
     try {
-      const res = await erpApi.createOwner({
-        company_name: companyName.trim(),
-        full_name: fullName.trim(),
-        email: email.trim().toLowerCase(),
-        personal_email: personalEmail.trim().toLowerCase() || email.trim().toLowerCase(),
-        phone: phone.trim(),
-        position: position.trim() || 'Təsisçi & Sahibkar',
-      });
-      setCreatedInvite({
-        email: res.account.email,
-        companyName: res.account.company_name,
-        inviteUrl: res.invite_url,
-        deliveryStatus: res.email_delivery_status,
-      });
+      const cleanEmail = email.trim().toLowerCase();
+
+      if (mode === 'create') {
+        if (password.length < 8) {
+          toast('error', 'Şifrə minimum 8 simvol, böyük/kiçik hərf və rəqəmdən ibarət olmalıdır');
+          setSubmitting(false);
+          return;
+        }
+
+        const acc = await accountsApi.createAccount({
+          email: cleanEmail,
+          username: username.trim() || undefined,
+          phoneNumber: phoneNumber.trim() || undefined,
+          password,
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          isActive: true,
+          isVerified: true,
+          metadata: {
+            companyName: companyName.trim(),
+            tenantId: resolvedTenant,
+            tier: 'business',
+          },
+          roles: [
+            {
+              systemCode: 'ERP',
+              role: 'ERP_BUSINESS_ADMIN',
+              tenantId: resolvedTenant,
+            },
+          ],
+        });
+
+        let mailboxCreated = false;
+        if (createMailbox && cleanEmail.endsWith('@uyol.app')) {
+          try {
+            await headlessMailApi.createAdminMailbox({
+              address: cleanEmail,
+              mailbox_type: 'personal',
+              external_account_id: acc.uid,
+              display_name: `${firstName.trim()} ${lastName.trim()}`.trim() || companyName.trim(),
+              quota_mb: 5120,
+            });
+            mailboxCreated = true;
+          } catch {
+            // Mailbox may auto-provision on first mail login
+          }
+        }
+
+        setCreatedResult({
+          companyName: companyName.trim(),
+          tenantId: resolvedTenant,
+          email: cleanEmail,
+          password,
+          mailboxCreated,
+        });
+        toast('success', `Şirkət Biznes Admin hesabı yaradıldı (${cleanEmail})`);
+      } else {
+        const inv = await accountsApi.inviteAccount({
+          email: cleanEmail,
+          phoneNumber: phoneNumber.trim() || undefined,
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          roles: [
+            {
+              systemCode: 'ERP',
+              role: 'ERP_BUSINESS_ADMIN',
+              tenantId: resolvedTenant,
+            },
+          ],
+        });
+        const inviteUrl = inv.inviteToken
+          ? `${window.location.origin}/accept-invite?token=${inv.inviteToken}`
+          : undefined;
+        setCreatedResult({
+          companyName: companyName.trim(),
+          tenantId: resolvedTenant,
+          email: cleanEmail,
+          inviteUrl,
+        });
+        toast('success', `Biznes Admin dəvəti yaradıldı (${cleanEmail})`);
+      }
+
       setCompanyName('');
-      setFullName('');
+      setTenantId('');
+      setTenantManuallyEdited(false);
+      setFirstName('');
+      setLastName('');
       setEmail('');
-      setPersonalEmail('');
-      setPhone('');
-      showToast('Şirkət Sahibkarı hesabı yaradıldı (bütün 10 ERP servisinə icazəli)', 'success');
+      setUsername('');
+      setPhoneNumber('');
+      setPassword('');
       await onRefresh();
     } catch (err) {
-      showToast(extractErpError(err), 'error');
+      toast('error', extractAccountsError(err, 'Biznes Admin hesabı yaradılmadı'));
     } finally {
-      setCreatingOwner(false);
+      setSubmitting(false);
     }
   };
 
-  const handleResendOwnerInvite = async (acc: ErpAccount) => {
+  const handleToggleActive = async (acc: CentralAccount) => {
     try {
-      const res = await erpApi.resendInvite(acc.id, acc.status === 'pending_password' ? 'invite' : 'reset');
-      setCreatedInvite({
-        email: acc.email,
-        companyName: acc.company_name,
-        inviteUrl: res.invite_url,
-        deliveryStatus: res.email_delivery_status,
-      });
-      showToast('Yeni şifrə təyin linki yaradıldı', 'success');
+      await accountsApi.updateAccount(acc.uid, { isActive: !acc.isActive });
+      toast('success', acc.isActive ? 'Biznes Admin dayandırıldı' : 'Biznes Admin aktivləşdirildi');
+      await onRefresh();
     } catch (err) {
-      showToast(extractErpError(err), 'error');
+      toast('error', extractAccountsError(err));
     }
   };
 
-  const handleAddDomain = async (e: React.FormEvent) => {
+  const handleRevokeSessions = async (acc: CentralAccount) => {
+    try {
+      const res = await accountsApi.revokeAccountSessions(acc.uid);
+      toast('success', `${res.revokedSessions} aktiv sessiya bağlandı`);
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    }
+  };
+
+  const handleResetPw = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDomain.trim()) {
-      showToast('Domen adını daxil edin (məs: sirket.az)', 'error');
+    if (!pwTarget || resetPw.length < 8) {
+      toast('error', 'Yeni şifrə min. 8 simvol, böyük/kiçik hərf və rəqəm olmalıdır');
       return;
     }
-    setAddingDomain(true);
+    setResettingPw(true);
     try {
-      await erpApi.addEmailDomain({
-        domain: newDomain.trim().toLowerCase(),
-        company_name: newDomainCompany.trim() || undefined,
-      });
-      setNewDomain('');
-      setNewDomainCompany('');
-      showToast('Domen əlavə edildi və DNS qeydləri yaradıldı', 'success');
-      await onRefresh();
+      await accountsApi.resetAccountPassword(pwTarget.uid, resetPw, true);
+      toast('success', `${pwTarget.email} şifrəsi sıfırlandı`);
+      setPwTarget(null);
+      setResetPw('');
     } catch (err) {
-      showToast(extractErpError(err), 'error');
+      toast('error', extractAccountsError(err));
     } finally {
-      setAddingDomain(false);
-    }
-  };
-
-  const handleDeleteDomain = async (dom: ErpEmailDomain) => {
-    if (!window.confirm(`"${dom.domain}" domenini silmək istədiyinizə əminsiniz?`)) return;
-    try {
-      await erpApi.deleteEmailDomain(dom.id);
-      showToast('Domen silindi', 'success');
-      await onRefresh();
-    } catch (err) {
-      showToast(extractErpError(err), 'error');
+      setResettingPw(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Create Company / Owner Account */}
+      {/* Create Company Business Admin (ERP_BUSINESS_ADMIN via accounts.uyol.app) */}
       <Card className="p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
               <Building2 className="h-4 w-4" />
-              Yeni Şirkət / Sahibkar Hesabı Aç
+              Şirkət üçün Biznes Admin Hesabı Aç (`ERP_BUSINESS_ADMIN`)
             </h3>
             <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-              Sahibkar (Owner) hesabı bütün 10 ERP servisinə tam icazə ilə açılır, mail.uyol.app ilə sinxronlaşdırılır və 48 saatlıq birdəfəlik şifrə linki yaradılır.
+              Hesab birbaşa <strong>accounts.uyol.app</strong> mərkəzində <code>ERP_BUSINESS_ADMIN</code> rolu və unikal şirkət <code>tenantId</code>-si ilə yaradılır. Biznes admin öz şirkətinin ERP əməkdaşlarını idarə edə bilir.
             </p>
           </div>
-          <Badge variant="brand">Bütün 10 Servis Aktiv</Badge>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMode('create')}
+              className={`px-3 py-1.5 rounded-[10px] text-xs font-semibold ${
+                mode === 'create'
+                  ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                  : 'bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#666666] dark:text-[#CCCCCC]'
+              }`}
+            >
+              Birbaşa Yarat
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('invite')}
+              className={`px-3 py-1.5 rounded-[10px] text-xs font-semibold ${
+                mode === 'invite'
+                  ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                  : 'bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#666666] dark:text-[#CCCCCC]'
+              }`}
+            >
+              Dəvət Linki Göndər
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={handleCreateOwner} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Input
             label="Şirkət adı *"
             placeholder="məs: AzLogistika MMC"
             value={companyName}
-            onChange={(e) => setCompanyName(e.target.value)}
+            onChange={(e) => handleCompanyChange(e.target.value)}
             required
           />
           <Input
-            label="Sahibkarın Adı və Soyadı *"
-            placeholder="məs: Elşən Məmmədov"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
+            label="Şirkət Tenant ID *"
+            placeholder="tenant-azlogistika"
+            value={tenantId}
+            onChange={(e) => {
+              setTenantId(e.target.value);
+              setTenantManuallyEdited(true);
+            }}
             required
           />
           <Input
-            label="Korporativ ERP E-poçtu *"
+            label="Biznes Admin E-poçtu *"
             type="email"
-            placeholder="ad@uyol.app və ya info@sirket.az"
+            placeholder="owner@uyol.app və ya info@sirket.az"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
           />
           <Input
-            label="Şəxsi E-poçt (şifrə linki üçün)"
-            type="email"
-            placeholder="Boş qalsa korporativ poçta göndərilər"
-            value={personalEmail}
-            onChange={(e) => setPersonalEmail(e.target.value)}
+            label="Ad *"
+            placeholder="Ad"
+            value={firstName}
+            onChange={(e) => setFirstName(e.target.value)}
+            required
+          />
+          <Input
+            label="Soyad"
+            placeholder="Soyad"
+            value={lastName}
+            onChange={(e) => setLastName(e.target.value)}
           />
           <Input
             label="Telefon nömrəsi"
-            placeholder="+994 50 000 00 00"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            placeholder="+994501234567"
+            value={phoneNumber}
+            onChange={(e) => setPhoneNumber(e.target.value)}
           />
-          <Input
-            label="Vəzifə"
-            placeholder="Təsisçi & Sahibkar"
-            value={position}
-            onChange={(e) => setPosition(e.target.value)}
-          />
+
+          {mode === 'create' && (
+            <>
+              <Input
+                label="İstifadəçi adı (istəyə bağlı)"
+                placeholder="məs: azlogistika.admin"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-[#3A3A3A] dark:text-[#CCCCCC]">
+                    İlkin Şifrə * (min. 8 simvol)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPassword(generateStrongPassword())}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#333333] dark:text-[#DDF32C]"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Generasiya et
+                  </button>
+                </div>
+                <Input
+                  type="text"
+                  placeholder="Güclü şifrə"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="flex items-end pb-2">
+                <label className="inline-flex items-center gap-2 text-xs text-[#3A3A3A] dark:text-[#CCCCCC] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createMailbox}
+                    onChange={(e) => setCreateMailbox(e.target.checked)}
+                  />
+                  `@uyol.app` ünvanı üçün poçt qutusu aç
+                </label>
+              </div>
+            </>
+          )}
+
           <div className="md:col-span-3 flex justify-end">
-            <Button type="submit" variant="primary" isLoading={creatingOwner}>
-              <Plus className="h-4 w-4 mr-1.5" />
-              Şirkət Hesabı Yarat və Link Hazırla
+            <Button type="submit" variant="primary" isLoading={submitting}>
+              {mode === 'create' ? (
+                <>
+                  <Plus className="h-4 w-4 mr-1.5" />
+                  Biznes Admin Hesabı Yarat
+                </>
+              ) : (
+                <>
+                  <MailPlus className="h-4 w-4 mr-1.5" />
+                  72 Saatlıq Biznes Admin Dəvəti Yarat
+                </>
+              )}
             </Button>
           </div>
         </form>
 
-        {/* Generated 48h Invite Link Banner */}
-        {createdInvite && (
-          <div className="p-4 rounded-[10px] bg-[#1E1E1E] text-white space-y-2.5 border border-[#DDF32C]/50">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#DDF32C]">
-                <Link2 className="h-4 w-4" />
-                48 Saatlıq Şifrə Təyin Linki Hazırdır — {createdInvite.companyName} ({createdInvite.email})
-              </div>
-              <Badge variant="brand">Status: {createdInvite.deliveryStatus}</Badge>
+        {/* Created Result Banner */}
+        {createdResult && (
+          <div className="p-4 rounded-[10px] bg-[#1E1E1E] text-white space-y-2 border border-[#DDF32C]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#DDF32C]">
+                Biznes Admin Hazırdır — {createdResult.companyName} ({createdResult.tenantId})
+              </span>
+              <button type="button" onClick={() => setCreatedResult(null)}>
+                <X className="h-4 w-4 text-[#CCCCCC]" />
+              </button>
             </div>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <code className="flex-1 px-3 py-2 rounded-[8px] bg-[#2C2C2C] text-xs text-[#F2F2F2] break-all">
-                {createdInvite.inviteUrl}
-              </code>
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => copyText(createdInvite.inviteUrl, 'invite-link')}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
+              <div className="p-2.5 rounded bg-[#2C2C2C] flex items-center justify-between gap-2">
+                <span className="truncate">E-poçt: {createdResult.email}</span>
+                <button
+                  type="button"
+                  onClick={() => copyText(createdResult.email, 'res-email')}
+                  className="text-[#DDF32C]"
                 >
-                  {copiedKey === 'invite-link' ? (
-                    <Check className="h-3.5 w-3.5 mr-1" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 mr-1" />
-                  )}
+                  {copiedKey === 'res-email' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+              {createdResult.password && (
+                <div className="p-2.5 rounded bg-[#2C2C2C] flex items-center justify-between gap-2">
+                  <span className="truncate">Şifrə: {createdResult.password}</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText(createdResult.password!, 'res-pw')}
+                    className="text-[#DDF32C]"
+                  >
+                    {copiedKey === 'res-pw' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              )}
+            </div>
+            {createdResult.inviteUrl && (
+              <div className="flex items-center gap-2">
+                <code className="flex-1 px-3 py-1.5 rounded bg-[#2C2C2C] text-xs break-all">
+                  {createdResult.inviteUrl}
+                </code>
+                <Button size="sm" variant="primary" onClick={() => copyText(createdResult.inviteUrl!, 'res-inv')}>
+                  <Copy className="h-3.5 w-3.5 mr-1" />
                   Linki Kopyala
                 </Button>
-                <a
-                  href={createdInvite.inviteUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] bg-[#2C2C2C] hover:bg-[#3A3A3A] text-xs font-medium text-white transition-colors"
-                >
-                  Aç
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
               </div>
-            </div>
+            )}
           </div>
         )}
       </Card>
 
-      {/* Active Companies / Owners Table */}
+      {/* Reset Password Inline Card */}
+      {pwTarget && (
+        <Card className="p-5 border-2 border-[#DDF32C] space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-semibold">
+              Şifrəni Sıfırla — {pwTarget.fullName || pwTarget.email}
+            </h4>
+            <button type="button" onClick={() => setPwTarget(null)}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <form onSubmit={handleResetPw} className="flex flex-col sm:flex-row gap-3 items-end">
+            <div className="flex-1">
+              <Input
+                label="Yeni şifrə (min. 8 simvol, böyük/kiçik + rəqəm)"
+                value={resetPw}
+                onChange={(e) => setResetPw(e.target.value)}
+                required
+              />
+            </div>
+            <Button type="button" size="sm" variant="secondary" onClick={() => setResetPw(generateStrongPassword())}>
+              <Sparkles className="h-3.5 w-3.5 mr-1" />
+              Generasiya
+            </Button>
+            <Button type="submit" size="sm" variant="primary" isLoading={resettingPw}>
+              Təsdiqlə
+            </Button>
+          </form>
+        </Card>
+      )}
+
+      {/* Business Admins & Companies Table */}
       <Card className="p-6 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2]">
-              Qeydiyyatlı Şirkətlər və Sahibkarlar ({owners.length})
+              Şirkət Biznes Adminləri ({businessAdmins.length})
             </h3>
             <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
-              Hər şirkətin ERP tenant identifikatoru, sahibkarı və aktivlik vəziyyəti
+              `accounts.uyol.app` üzərindəki bütün `ERP_BUSINESS_ADMIN` və `ERP_ADMIN` hesabları
             </p>
           </div>
-          <Button size="sm" variant="secondary" onClick={onRefresh}>
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-            Yenilə
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-[#737373] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Şirkət, tenant və ya e-poçt..."
+                className="h-9 pl-8 pr-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+              />
+            </div>
+            <Button size="sm" variant="secondary" onClick={onRefresh}>
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373] dark:text-[#999999]">
-                <th className="py-2.5 pr-4">Şirkət / Tenant</th>
-                <th className="py-2.5 pr-4">Sahibkar & E-poçt</th>
-                <th className="py-2.5 pr-4">Rol & Servislər</th>
+              <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
+                <th className="py-2.5 pr-4">Şirkət / Tenant ID</th>
+                <th className="py-2.5 pr-4">Biznes Admin</th>
+                <th className="py-2.5 pr-4">ERP Rolu</th>
                 <th className="py-2.5 pr-4">Status</th>
                 <th className="py-2.5 pr-4">Son Giriş</th>
-                <th className="py-2.5 text-right">Əməliyyat</th>
+                <th className="py-2.5 text-right">Əməliyyatlar</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
-              {owners.map((o) => (
-                <tr key={o.id} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
-                  <td className="py-3 pr-4">
-                    <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">
-                      {o.company_name || '—'}
-                    </p>
-                    <p className="text-xs text-[#737373] font-mono">{o.tenant_id}</p>
-                  </td>
-                  <td className="py-3 pr-4">
-                    <p className="font-medium text-[#333333] dark:text-[#F2F2F2]">{o.full_name}</p>
-                    <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">{o.email}</p>
-                  </td>
-                  <td className="py-3 pr-4">
-                    <Badge variant={o.role_code === 'super_admin' ? 'brand' : 'info'}>
-                      {o.role_name || o.role_code}
-                    </Badge>
-                    <p className="text-[11px] text-[#737373] mt-1">
-                      {o.allowed_services.length} / 10 servis
-                    </p>
-                  </td>
-                  <td className="py-3 pr-4">
-                    <Badge
-                      variant={
-                        o.status === 'active'
-                          ? 'success'
-                          : o.status === 'pending_password'
-                            ? 'warning'
-                            : 'danger'
-                      }
-                    >
-                      {o.status === 'active'
-                        ? 'Aktiv'
-                        : o.status === 'pending_password'
-                          ? 'Şifrə gözləyir'
-                          : 'Dayandırılıb'}
-                    </Badge>
-                  </td>
-                  <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
-                    {formatDate(o.last_login_at)}
-                  </td>
-                  <td className="py-3 text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleResendOwnerInvite(o)}
-                    >
-                      <Mail className="h-3.5 w-3.5 mr-1" />
-                      Şifrə Linki
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-              {owners.length === 0 && (
+              {businessAdmins.map((acc) => {
+                const erpRole = acc.roles.find((r) => r.systemCode === 'ERP');
+                const compName = String(acc.metadata?.companyName || erpRole?.tenantId || '—');
+                return (
+                  <tr key={acc.uid} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">{compName}</p>
+                      <p className="text-xs font-mono text-[#737373]">{erpRole?.tenantId || 'global'}</p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <p className="font-medium text-[#333333] dark:text-[#F2F2F2]">
+                        {acc.fullName || acc.username || '—'}
+                      </p>
+                      <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
+                        {acc.email || acc.phoneNumber}
+                      </p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <Badge variant={erpRole?.role === 'ERP_BUSINESS_ADMIN' ? 'brand' : 'info'}>
+                        {erpRole?.role || 'ERP_BUSINESS_ADMIN'}
+                      </Badge>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <Badge variant={acc.isActive ? 'success' : 'danger'}>
+                        {acc.isActive ? 'Aktiv' : 'Dayandırılıb'}
+                      </Badge>
+                    </td>
+                    <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
+                      {formatDate(acc.lastLoginAt)}
+                    </td>
+                    <td className="py-3 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          title="Şifrəni sıfırla"
+                          onClick={() => {
+                            setPwTarget(acc);
+                            setResetPw('');
+                          }}
+                          className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Sessiyaları ləğv et"
+                          onClick={() => handleRevokeSessions(acc)}
+                          className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#F2F2F2]"
+                        >
+                          <LogOut className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={acc.isActive ? 'Dayandır' : 'Aktivləşdir'}
+                          onClick={() => handleToggleActive(acc)}
+                          className="p-1.5 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-amber-500/15"
+                        >
+                          {acc.isActive ? (
+                            <UserX className="h-3.5 w-3.5 text-amber-600" />
+                          ) : (
+                            <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                          )}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {businessAdmins.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-sm text-[#737373]">
-                    Hələ şirkət/sahibkar hesabı tapılmadı.
+                    Hələ şirkət biznes admin hesabı yaradılmayıb. Yuxarıdakı formdan ilk biznes admini açın.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
-        </div>
-      </Card>
-
-      {/* Custom Company Email Domains & DNS Records */}
-      <Card className="p-6 space-y-5">
-        <div>
-          <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
-            <Globe className="h-4 w-4" />
-            Korporativ E-poçt Domenləri və DNS Qeydləri (mail.uyol.app)
-          </h3>
-          <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-            Şirkətlərin öz domenləri ilə (@sirket.az) ERP daxilində e-poçt işlətməsi üçün MX / SPF / DMARC qeydləri
-          </p>
-        </div>
-
-        <form onSubmit={handleAddDomain} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-          <Input
-            label="Yeni domen"
-            placeholder="məs: azlogistika.az"
-            value={newDomain}
-            onChange={(e) => setNewDomain(e.target.value)}
-          />
-          <Input
-            label="Şirkət adı (istəyə bağlı)"
-            placeholder="məs: AzLogistika MMC"
-            value={newDomainCompany}
-            onChange={(e) => setNewDomainCompany(e.target.value)}
-          />
-          <Button type="submit" variant="primary" isLoading={addingDomain}>
-            <Plus className="h-4 w-4 mr-1.5" />
-            Domen Əlavə Et
-          </Button>
-        </form>
-
-        <div className="space-y-4">
-          {domains.map((dom) => (
-            <div
-              key={dom.id}
-              className="p-4 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#F2F2F7]/50 dark:bg-[#1E1E1E]/50 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-sm font-bold text-[#333333] dark:text-[#F2F2F2]">
-                    {dom.domain}
-                  </span>
-                  {dom.is_platform_default && <Badge variant="brand">Əsas Platforma</Badge>}
-                  <Badge variant={dom.status === 'active' ? 'success' : 'warning'}>
-                    {dom.status === 'active' ? 'Aktiv' : 'DNS gözləyir'}
-                  </Badge>
-                  <span className="text-xs text-[#737373]">{dom.company_name}</span>
-                </div>
-                {!dom.is_platform_default && (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => handleDeleteDomain(dom)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" />
-                    Sil
-                  </Button>
-                )}
-              </div>
-
-              {dom.dns_records && dom.dns_records.length > 0 && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="text-[#737373] border-b border-[#E6E6E6] dark:border-[#333333]">
-                        <th className="py-1.5 pr-3">Tip</th>
-                        <th className="py-1.5 pr-3">Host</th>
-                        <th className="py-1.5 pr-3">Dəyər</th>
-                        <th className="py-1.5 text-right">Kopyala</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E6E6E6]/60 dark:divide-[#333333]/60">
-                      {dom.dns_records.map((rec, idx) => {
-                        const k = `${dom.id}-${idx}`;
-                        return (
-                          <tr key={k}>
-                            <td className="py-1.5 pr-3 font-semibold text-[#333333] dark:text-[#F2F2F2]">
-                              {rec.type}
-                              {rec.priority !== undefined ? ` (${rec.priority})` : ''}
-                            </td>
-                            <td className="py-1.5 pr-3 font-mono text-[#666666] dark:text-[#CCCCCC]">
-                              {rec.host}
-                            </td>
-                            <td className="py-1.5 pr-3 font-mono text-[#333333] dark:text-[#F2F2F2] break-all">
-                              {rec.value}
-                            </td>
-                            <td className="py-1.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => copyText(rec.value, k)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] hover:bg-[#DDF32C] hover:text-[#1E1E1E] text-[#333333] dark:text-[#CCCCCC] transition-colors"
-                              >
-                                {copiedKey === k ? (
-                                  <Check className="h-3 w-3" />
-                                ) : (
-                                  <Copy className="h-3 w-3" />
-                                )}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ))}
         </div>
       </Card>
     </div>

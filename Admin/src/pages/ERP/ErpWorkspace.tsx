@@ -1,51 +1,36 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import axios from 'axios';
 import {
   Activity,
   ArrowLeft,
   Building2,
-  CheckCircle2,
   ExternalLink,
   Globe,
   LayoutDashboard,
-  Lock,
-  LogOut,
   Mail,
   RefreshCw,
-  Server,
+  ShieldCheck,
   Users,
-  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePanelMode } from '../../context/PanelModeContext';
-import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
-import Input from '../../components/ui/Input';
-import Badge from '../../components/ui/Badge';
-import { useToast } from '../../components/ui/Toast';
-import {
-  clearStoredErpSession,
-  erpApi,
-  extractErpError,
-  getStoredErpToken,
-  getStoredErpUser,
-  setStoredErpSession,
-} from '../../api/erp.api';
+import Card from '../../components/ui/Card';
+import { erpApi } from '../../api/erp.api';
+import { accountsApi } from '../../api/accounts.api';
+import { headlessMailApi } from '../../api/headlessMail.api';
 import type {
-  ErpAccount,
   ErpAdminConfig,
   ErpAuditLog,
   ErpCurrencyItem,
-  ErpEmailDomain,
-  ErpEmailProvisionLog,
-  ErpMailbox,
-  ErpNotification,
-  ErpOutboxItem,
-  ErpPasswordResetRequest,
   ErpProxyHealthResponse,
-  ErpRole,
 } from '../../types/erp';
+import type {
+  CentralAccount,
+  CentralAuditLog,
+  CentralRoleDefinition,
+} from '../../types/accounts';
+import type { HeadlessMailbox, MailAlias } from '../../types/headlessMail';
 import ErpOverviewTab from './ErpOverviewTab';
 import ErpTenantsDnsTab from './ErpTenantsDnsTab';
 import ErpUsersTab from './ErpUsersTab';
@@ -65,158 +50,117 @@ const SECTIONS: {
     key: 'overview',
     path: '/erp/overview',
     title: 'Ümumi baxış',
-    description: 'Ayrı serverdəki ERP mikroservislərinin sağlamlığı, şirkət göstəriciləri və platforma konfiqurasiyası.',
+    description: 'ERP mikroservislərinin sağlamlığı, şirkət biznes admin göstəriciləri və platforma konfiqurasiyası.',
     icon: LayoutDashboard,
   },
   {
     key: 'tenants',
     path: '/erp/tenants',
-    title: 'Tenantlar və DNS',
-    description: 'Yeni şirkət / sahibkar hesabı yaratmaq (48 saatlıq link + mail sinxronu) və korporativ DNS idarəetməsi.',
+    title: 'Şirkətlər & Biznes Adminlər',
+    description: 'Şirkətlər üçün ERP Biznes Admin (ERP_BUSINESS_ADMIN) hesabları açın və idarə edin.',
     icon: Globe,
   },
   {
     key: 'users',
     path: '/erp/users',
-    title: 'İstifadəçilər',
-    description: 'ERP hesabları, 10 servis üzrə icazə matrisi, sessiya ləğvi və RBAC rollar.',
+    title: 'ERP İstifadəçiləri',
+    description: 'accounts.uyol.app üzərindəki bütün ERP hesabları, rollar, tenantlar və sessiyalar.',
     icon: Users,
   },
   {
     key: 'email',
     path: '/erp/email',
     title: 'E-poçt',
-    description: 'mail.uyol.app korporativ poçt qutuları, dəvət linkləri (outbox) və sinxron jurnalı.',
+    description: 'ERP şirkətləri üçün mail.uyol.app poçt qutuları və paylama qrupları.',
     icon: Mail,
   },
   {
     key: 'audit',
     path: '/erp/audit',
     title: 'Audit və Dəstək',
-    description: 'Silinməz audit logları, şifrə yeniləmə təsdiq növbəsi və ERP elan bildirişləri.',
+    description: 'accounts.uyol.app ERP hesab logları və erp.uyol.app silinməz mikroservis audit jurnalı.',
     icon: Activity,
   },
 ];
 
 export const ErpWorkspace: React.FC = () => {
-  const { isSuperAdmin, user: uyolUser } = useAuth();
+  const { isSuperAdmin, accountsConnected } = useAuth();
   const { setPanelMode } = usePanelMode();
-  const { toast } = useToast();
-  const showToast = useCallback(
-    (msg: string, type: 'success' | 'error' | 'info' | 'warning' = 'info') =>
-      toast(type === 'warning' ? 'info' : type, msg),
-    [toast],
-  );
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [erpToken, setErpToken] = useState<string | null>(() => getStoredErpToken());
-  const [erpUser, setErpUser] = useState<ErpAccount | null>(() => getStoredErpUser());
-
-  // Login state for connecting to separate ERP server (erp.uyol.app)
-  const [loginEmail, setLoginEmail] = useState(() => uyolUser?.email || 'admin@uyol.app');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [loggingIn, setLoggingIn] = useState(false);
-
-  // Live ERP Data
   const [loading, setLoading] = useState(false);
+
+  // Live ERP server data (no separate ERP login needed!)
   const [health, setHealth] = useState<ErpProxyHealthResponse | null>(null);
   const [config, setConfig] = useState<ErpAdminConfig | null>(null);
   const [currencies, setCurrencies] = useState<ErpCurrencyItem[]>([]);
-  const [accounts, setAccounts] = useState<ErpAccount[]>([]);
-  const [roles, setRoles] = useState<ErpRole[]>([]);
-  const [domains, setDomains] = useState<ErpEmailDomain[]>([]);
-  const [mailboxes, setMailboxes] = useState<ErpMailbox[]>([]);
-  const [provisionerType, setProvisionerType] = useState('');
-  const [provisionLogs, setProvisionLogs] = useState<ErpEmailProvisionLog[]>([]);
-  const [outbox, setOutbox] = useState<ErpOutboxItem[]>([]);
-  const [smtpConfigured, setSmtpConfigured] = useState(false);
-  const [auditLogs, setAuditLogs] = useState<ErpAuditLog[]>([]);
-  const [resetRequests, setResetRequests] = useState<ErpPasswordResetRequest[]>([]);
-  const [notifications, setNotifications] = useState<ErpNotification[]>([]);
+  const [erpLogs, setErpLogs] = useState<ErpAuditLog[]>([]);
 
-  const loadHealth = useCallback(async () => {
-    try {
-      const h = await erpApi.getProxyHealth();
-      setHealth(h);
-    } catch {
-      // Keep previous health state if proxy unreachable
-    }
-  }, []);
+  // Live accounts.uyol.app ERP data (SSO via SuperAdmin's main session!)
+  const [erpAccounts, setErpAccounts] = useState<CentralAccount[]>([]);
+  const [erpRoles, setErpRoles] = useState<CentralRoleDefinition[]>([]);
+  const [accountsErpLogs, setAccountsErpLogs] = useState<CentralAuditLog[]>([]);
 
-  const loadAllErpData = useCallback(async () => {
-    if (!getStoredErpToken()) return;
+  // Live mail.uyol.app data
+  const [mailboxes, setMailboxes] = useState<HeadlessMailbox[]>([]);
+  const [aliases, setAliases] = useState<MailAlias[]>([]);
+
+  const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
-      const meRes = await erpApi.getMe();
-      setErpUser(meRes.user);
-      setStoredErpSession(getStoredErpToken() || '', meRes.user);
-
       const [
         healthRes,
         cfgRes,
         curRes,
+        erpLogsRes,
         accRes,
         rolesRes,
-        domRes,
+        accLogsRes,
         mbRes,
-        outboxRes,
-        logsRes,
-        resetRes,
-        notifRes,
+        alRes,
       ] = await Promise.allSettled([
         erpApi.getProxyHealth(),
         erpApi.getConfig(),
         erpApi.getCurrencies(),
-        erpApi.listAccounts(),
-        erpApi.listRoles(),
-        erpApi.listEmailDomains(),
-        erpApi.listMailboxes(),
-        erpApi.listOutbox(50),
-        erpApi.listAuditLogs({ limit: 300 }),
-        erpApi.listPasswordResetRequests(),
-        erpApi.listNotifications(40),
+        erpApi.listAuditLogs({ limit: 250 }),
+        accountsConnected ? accountsApi.listAccounts({ systemCode: 'ERP', limit: 200 }) : Promise.resolve(null),
+        accountsConnected ? accountsApi.listRoles(false) : Promise.resolve(null),
+        accountsConnected ? accountsApi.listAuditLogs({ systemCode: 'ERP', limit: 120 }) : Promise.resolve(null),
+        accountsConnected ? headlessMailApi.listAdminMailboxes() : Promise.resolve([]),
+        accountsConnected ? headlessMailApi.listAliases() : Promise.resolve([]),
       ]);
 
       if (healthRes.status === 'fulfilled') setHealth(healthRes.value);
       if (cfgRes.status === 'fulfilled') setConfig(cfgRes.value);
       if (curRes.status === 'fulfilled') setCurrencies(curRes.value.currencies || []);
-      if (accRes.status === 'fulfilled') setAccounts(accRes.value.accounts || []);
-      if (rolesRes.status === 'fulfilled') setRoles(rolesRes.value.roles || []);
-      if (domRes.status === 'fulfilled') setDomains(domRes.value.domains || []);
-      if (mbRes.status === 'fulfilled') {
-        setMailboxes(mbRes.value.mailboxes || []);
-        setProvisionerType(mbRes.value.provisioner_type || '');
-        setProvisionLogs(mbRes.value.logs || []);
+      if (erpLogsRes.status === 'fulfilled') setErpLogs(erpLogsRes.value.logs || []);
+
+      if (accRes.status === 'fulfilled' && accRes.value) {
+        setErpAccounts(accRes.value.items || []);
       }
-      if (outboxRes.status === 'fulfilled') {
-        setOutbox(outboxRes.value.emails || []);
-        setSmtpConfigured(Boolean(outboxRes.value.smtp_configured));
+      if (rolesRes.status === 'fulfilled' && rolesRes.value) {
+        const allRoles = rolesRes.value.roles || [];
+        setErpRoles(
+          allRoles.filter(
+            (r) => r.defaultSystemCode === 'ERP' || r.code.startsWith('ERP_'),
+          ),
+        );
       }
-      if (logsRes.status === 'fulfilled') setAuditLogs(logsRes.value.logs || []);
-      if (resetRes.status === 'fulfilled') setResetRequests(resetRes.value.requests || []);
-      if (notifRes.status === 'fulfilled') setNotifications(notifRes.value.notifications || []);
-    } catch (err) {
-      if (axios.isAxiosError(err) && (err.response?.status === 401 || err.response?.status === 403)) {
-        clearStoredErpSession();
-        setErpToken(null);
-        setErpUser(null);
-        showToast('ERP sessiyası bitib. Zəhmət olmasa yenidən daxil olun.', 'warning');
-      } else {
-        showToast(extractErpError(err), 'error');
+      if (accLogsRes.status === 'fulfilled' && accLogsRes.value) {
+        setAccountsErpLogs(accLogsRes.value.items || []);
       }
+      if (mbRes.status === 'fulfilled') setMailboxes(mbRes.value || []);
+      if (alRes.status === 'fulfilled') setAliases(alRes.value || []);
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [accountsConnected]);
 
   useEffect(() => {
     if (!isSuperAdmin) return;
-    void loadHealth();
-    if (erpToken) {
-      void loadAllErpData();
-    }
-  }, [isSuperAdmin, erpToken, loadHealth, loadAllErpData]);
+    void loadAllData();
+  }, [isSuperAdmin, loadAllData]);
 
   if (!isSuperAdmin) {
     return <Navigate to="/dashboard" replace />;
@@ -226,44 +170,14 @@ export const ErpWorkspace: React.FC = () => {
     SECTIONS.find((s) => location.pathname.startsWith(s.path)) || SECTIONS[0];
   const ActiveIcon = activeSection.icon;
 
-  const handleErpLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loginEmail.trim() || !loginPassword) {
-      showToast('ERP e-poçt və şifrəsini daxil edin', 'error');
-      return;
-    }
-    setLoggingIn(true);
-    try {
-      const res = await erpApi.login(loginEmail.trim().toLowerCase(), loginPassword);
-      setStoredErpSession(res.access_token, res.user);
-      setErpToken(res.access_token);
-      setErpUser(res.user);
-      setLoginPassword('');
-      showToast(`ERP serverinə qoşuldu: ${res.user.full_name}`, 'success');
-    } catch (err) {
-      showToast(extractErpError(err, 'ERP giriş uğursuz oldu'), 'error');
-    } finally {
-      setLoggingIn(false);
-    }
-  };
-
-  const handleErpLogout = async () => {
-    await erpApi.logout();
-    setErpToken(null);
-    setErpUser(null);
-    showToast('ERP sessiyası bağlandı', 'info');
-  };
-
-  const pendingResetCount = resetRequests.filter((r) => r.status === 'pending').length;
-
   return (
     <div className="space-y-6">
-      {/* Brand Book Dark Header Panel for ERP Admin */}
+      {/* Brand Book Dark Header Panel — Direct SuperAdmin Access (NO separate ERP login!) */}
       <div className="uyol-dark-panel px-6 py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#DDF32C] mb-1">
             <Building2 className="h-3.5 w-3.5" />
-            ERP Admin Panel · Super Admin
+            ERP Admin Panel · Yalnız Super Admin
             <span className="text-[#737373]">•</span>
             <a
               href={health?.erpBaseUrl || 'https://erp.uyol.app'}
@@ -283,27 +197,10 @@ export const ErpWorkspace: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {erpUser && (
-            <div className="px-3 py-1.5 rounded-[10px] bg-white/10 border border-white/15 text-xs text-white flex items-center gap-2">
-              <CheckCircle2 className="h-3.5 w-3.5 text-[#DDF32C]" />
-              <span className="font-medium">{erpUser.email}</span>
-              <span className="text-[#CCCCCC]">({erpUser.role_code})</span>
-            </div>
-          )}
-
-          {erpToken && (
-            <>
-              <Button variant="secondary" size="sm" onClick={loadAllErpData} isLoading={loading}>
-                <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-                Yenilə
-              </Button>
-              <Button variant="secondary" size="sm" onClick={handleErpLogout}>
-                <LogOut className="h-3.5 w-3.5 mr-1.5" />
-                ERP Çıxış
-              </Button>
-            </>
-          )}
-
+          <Button variant="secondary" size="sm" onClick={loadAllData} isLoading={loading}>
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+            Yenilə
+          </Button>
           <Button
             variant="primary"
             size="sm"
@@ -318,187 +215,85 @@ export const ErpWorkspace: React.FC = () => {
         </div>
       </div>
 
-      {/* Not Connected -> ERP Server Authentication Card */}
-      {!erpToken ? (
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <Card className="p-6 lg:col-span-3 space-y-5">
-            <div className="flex items-start gap-3.5">
-              <div className="h-11 w-11 rounded-[10px] bg-[#1E1E1E] text-[#DDF32C] flex items-center justify-center shrink-0">
-                <Lock className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-[#333333] dark:text-[#F2F2F2]">
-                  ERP Serverinə Daxil Olun (erp.uyol.app)
-                </h3>
-                <p className="text-xs sm:text-sm text-[#666666] dark:text-[#B5B5B5] mt-1 leading-relaxed">
-                  ERP sistemi ayrı serverdə işlədiyi üçün şirkət hesabları açmaq, istifadəçiləri və mail domenlərini idarə etmək üçün ERP Super Admin hesabınızla qoşulun.
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleErpLogin} className="space-y-4">
-              <Input
-                label="ERP Super Admin E-poçtu"
-                type="email"
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="admin@uyol.app"
-                required
-              />
-              <Input
-                label="ERP Şifrəsi"
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="••••••••••••"
-                required
-              />
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <a
-                  href="https://erp.uyol.app"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-medium text-[#666666] hover:text-[#333333] dark:text-[#B5B5B5] inline-flex items-center gap-1"
-                >
-                  erp.uyol.app portalını yeni tabda aç
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-                <Button type="submit" variant="primary" isLoading={loggingIn}>
-                  ERP Serverinə Qoşul
-                </Button>
-              </div>
-            </form>
-          </Card>
-
-          <Card className="p-6 lg:col-span-2 space-y-4">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
-                <Server className="h-4 w-4" />
-                Uzaq ERP Server Statusu
-              </h4>
-              <button
-                type="button"
-                onClick={loadHealth}
-                className="text-xs text-[#666666] hover:text-[#333333] dark:text-[#B5B5B5]"
-              >
-                Yenilə
-              </button>
-            </div>
-
-            {health ? (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between p-3 rounded-[10px] bg-[#F2F2F7] dark:bg-[#1E1E1E]">
-                  <span className="text-xs font-medium text-[#3A3A3A] dark:text-[#CCCCCC]">
-                    {health.erpBaseUrl}
-                  </span>
-                  <Badge variant={health.onlineCount > 0 ? 'success' : 'danger'}>
-                    {health.onlineCount} / {health.totalCount} aktiv
-                  </Badge>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {health.services.map((s) => (
-                    <div
-                      key={s.service}
-                      className="px-2.5 py-2 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] flex items-center justify-between text-xs"
-                    >
-                      <span className="font-mono text-[#333333] dark:text-[#F2F2F2]">{s.service}</span>
-                      {s.ok ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <XCircle className="h-3.5 w-3.5 text-red-500" />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-[#737373]">
-                Server statusu yoxlanılır... Proxy hazır olduqdan sonra burada bütün 10 servisin statusu görünəcək.
-              </p>
-            )}
-          </Card>
-        </div>
-      ) : (
-        <>
-          {/* Section quick switcher */}
-          <div className="flex flex-wrap gap-2">
-            {SECTIONS.map((sec) => {
-              const isActive = sec.key === activeSection.key;
-              return (
-                <button
-                  key={sec.key}
-                  type="button"
-                  onClick={() => navigate(sec.path)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
-                    isActive
-                      ? 'bg-[#DDF32C] text-[#1E1E1E]'
-                      : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#333333]'
-                  }`}
-                >
-                  <sec.icon className="h-4 w-4" />
-                  {sec.title}
-                  {sec.key === 'audit' && pendingResetCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#1E1E1E] text-[#DDF32C]">
-                      {pendingResetCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+      {/* Gentle banner only if user logged in with an old non-accounts.uyol.app legacy session */}
+      {!accountsConnected && (
+        <Card className="p-4 border-l-4 border-l-[#DDF32C] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+            <ShieldCheck className="h-5 w-5 text-[#333333] dark:text-[#DDF32C] shrink-0 mt-0.5" />
+            <p className="text-[#3A3A3A] dark:text-[#CCCCCC]">
+              Biznes admin hesabları <strong>accounts.uyol.app</strong> üzərində yaradılır. Hesab yaratmaq üçün Mərkəzi Hesab sessiyanızı aktivləşdirin (çıxıb yenidən daxil olun və ya Mərkəzi Hesablar səhifəsindən qoşulun).
+            </p>
           </div>
+          <Button size="sm" variant="primary" onClick={() => navigate('/admin/accounts')}>
+            accounts.uyol.app-a Qoşul
+          </Button>
+        </Card>
+      )}
 
-          {activeSection.key === 'overview' && (
-            <ErpOverviewTab
-              loading={loading}
-              health={health}
-              config={config}
-              currencies={currencies}
-              accounts={accounts}
-              roles={roles}
-              domains={domains}
-              mailboxes={mailboxes}
-              resetRequests={resetRequests}
-              onRefresh={loadAllErpData}
-              onNavigateTab={(path) => navigate(path)}
-            />
-          )}
+      {/* Section quick switcher */}
+      <div className="flex flex-wrap gap-2">
+        {SECTIONS.map((sec) => {
+          const isActive = sec.key === activeSection.key;
+          return (
+            <button
+              key={sec.key}
+              type="button"
+              onClick={() => navigate(sec.path)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
+                isActive
+                  ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                  : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#333333]'
+              }`}
+            >
+              <sec.icon className="h-4 w-4" />
+              {sec.title}
+            </button>
+          );
+        })}
+      </div>
 
-          {activeSection.key === 'tenants' && (
-            <ErpTenantsDnsTab
-              accounts={accounts}
-              domains={domains}
-              onRefresh={loadAllErpData}
-            />
-          )}
+      {activeSection.key === 'overview' && (
+        <ErpOverviewTab
+          loading={loading}
+          health={health}
+          config={config}
+          currencies={currencies}
+          erpAccounts={erpAccounts}
+          erpRoles={erpRoles}
+          mailboxes={mailboxes}
+          onRefresh={loadAllData}
+          onNavigateTab={(path) => navigate(path)}
+        />
+      )}
 
-          {activeSection.key === 'users' && (
-            <ErpUsersTab
-              accounts={accounts}
-              roles={roles}
-              onRefresh={loadAllErpData}
-            />
-          )}
+      {activeSection.key === 'tenants' && (
+        <ErpTenantsDnsTab
+          erpAccounts={erpAccounts}
+          onRefresh={loadAllData}
+        />
+      )}
 
-          {activeSection.key === 'email' && (
-            <ErpEmailTab
-              mailboxes={mailboxes}
-              provisionerType={provisionerType}
-              provisionLogs={provisionLogs}
-              outbox={outbox}
-              smtpConfigured={smtpConfigured}
-              onRefresh={loadAllErpData}
-            />
-          )}
+      {activeSection.key === 'users' && (
+        <ErpUsersTab
+          erpAccounts={erpAccounts}
+          erpRoles={erpRoles}
+          onRefresh={loadAllData}
+        />
+      )}
 
-          {activeSection.key === 'audit' && (
-            <ErpAuditSupportTab
-              auditLogs={auditLogs}
-              resetRequests={resetRequests}
-              notifications={notifications}
-              onRefresh={loadAllErpData}
-            />
-          )}
-        </>
+      {activeSection.key === 'email' && (
+        <ErpEmailTab
+          mailboxes={mailboxes}
+          aliases={aliases}
+          onRefresh={loadAllData}
+        />
+      )}
+
+      {activeSection.key === 'audit' && (
+        <ErpAuditSupportTab
+          erpLogs={erpLogs}
+          accountsErpLogs={accountsErpLogs}
+        />
       )}
     </div>
   );

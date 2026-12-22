@@ -1,169 +1,153 @@
 import React, { useState } from 'react';
-import {
-  Check,
-  CheckCircle2,
-  Copy,
-  Mail,
-  RefreshCw,
-  Send,
-  Server,
-  XCircle,
-} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Mail, Plus, RefreshCw, Settings } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
+import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
-import { erpApi, extractErpError } from '../../api/erp.api';
-import type { ErpEmailProvisionLog, ErpMailbox, ErpOutboxItem } from '../../types/erp';
+import { extractMailError, headlessMailApi } from '../../api/headlessMail.api';
+import type { HeadlessMailbox, MailAlias } from '../../types/headlessMail';
 
 interface ErpEmailTabProps {
-  mailboxes: ErpMailbox[];
-  provisionerType: string;
-  provisionLogs: ErpEmailProvisionLog[];
-  outbox: ErpOutboxItem[];
-  smtpConfigured: boolean;
+  mailboxes: HeadlessMailbox[];
+  aliases: MailAlias[];
   onRefresh: () => Promise<void>;
 }
 
-const formatDate = (iso?: string | null) => {
-  if (!iso) return '—';
-  try {
-    return new Intl.DateTimeFormat('az-AZ', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: 'Asia/Baku',
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-};
+function formatBytes(bytes: number): string {
+  if (!bytes) return '0 B';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
 
 export const ErpEmailTab: React.FC<ErpEmailTabProps> = ({
   mailboxes,
-  provisionerType,
-  provisionLogs,
-  outbox,
-  smtpConfigured,
+  aliases,
   onRefresh,
 }) => {
   const { toast } = useToast();
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'info') => toast(type, msg);
-  const [retryingId, setRetryingId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const navigate = useNavigate();
 
-  const handleRetryProvision = async (mb: ErpMailbox) => {
-    setRetryingId(mb.id);
+  const [address, setAddress] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [mbType, setMbType] = useState<'shared' | 'personal'>('shared');
+  const [creating, setCreating] = useState(false);
+
+  const handleCreateMailbox = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!address.trim()) return;
+    setCreating(true);
     try {
-      const res = await erpApi.retryProvisionMailbox(mb.id);
-      showToast(res.result?.message || 'Poçt qutusu sinxronlaşdırıldı', 'success');
+      await headlessMailApi.createAdminMailbox({
+        address: address.trim().toLowerCase(),
+        mailbox_type: mbType,
+        display_name: displayName.trim() || address.trim(),
+        quota_mb: 5120,
+      });
+      setAddress('');
+      setDisplayName('');
+      toast('success', 'Poçt qutusu mail.uyol.app üzərində yaradıldı');
       await onRefresh();
     } catch (err) {
-      showToast(extractErpError(err), 'error');
+      toast('error', extractMailError(err));
     } finally {
-      setRetryingId(null);
-    }
-  };
-
-  const copyLink = async (url: string, id: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedId(id);
-      showToast('Link kopyalandı', 'success');
-      setTimeout(() => setCopiedId(null), 1800);
-    } catch {
-      showToast('Kopyalamaq mümkün olmadı', 'error');
+      setCreating(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Mailboxes Table (08-email -> mail.uyol.app) */}
       <Card className="p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
+            <h3 className="text-base font-semibold flex items-center gap-2">
               <Mail className="h-4 w-4" />
-              ERP Korporativ Poçt Qutuları ({mailboxes.length})
+              ERP Şirkət Poçt Qutuları (mail.uyol.app)
             </h3>
             <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-              ERP hesabları ilə avtomatik bağlanan mail.uyol.app qutuları (Provisioner: {provisionerType || 'default'})
+              Vahid <code>accounts.uyol.app</code> hesabı ilə işləyən şəxsi və paylaşılan poçt qutuları
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Badge variant={smtpConfigured ? 'success' : 'warning'}>
-              SMTP: {smtpConfigured ? 'Aktiv' : 'Konfiqurasiya olunmayıb'}
-            </Badge>
+            <Button size="sm" variant="secondary" onClick={() => navigate('/mail/accounts')}>
+              <Settings className="h-3.5 w-3.5 mr-1" />
+              Tam Mail İdarəetməsi
+            </Button>
             <Button size="sm" variant="secondary" onClick={onRefresh}>
-              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-              Yenilə
+              <RefreshCw className="h-3.5 w-3.5" />
             </Button>
           </div>
         </div>
+
+        <form onSubmit={handleCreateMailbox} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+          <Input
+            label="Poçt ünvanı *"
+            placeholder="info@uyol.app"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            required
+          />
+          <Input
+            label="Görünən ad"
+            placeholder="Şirkət Poçtu"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+          <div>
+            <label className="block text-xs font-medium mb-1.5">Növ</label>
+            <select
+              value={mbType}
+              onChange={(e) => setMbType(e.target.value as 'shared' | 'personal')}
+              className="w-full h-10 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-sm"
+            >
+              <option value="shared">Paylaşılan (shared)</option>
+              <option value="personal">Şəxsi (personal)</option>
+            </select>
+          </div>
+          <Button type="submit" variant="primary" isLoading={creating}>
+            <Plus className="h-4 w-4 mr-1" />
+            Qutu Aç
+          </Button>
+        </form>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
-                <th className="py-2.5 pr-4">E-poçt & İstifadəçi</th>
-                <th className="py-2.5 pr-4">Şirkət / Domen</th>
-                <th className="py-2.5 pr-4">IMAP / SMTP</th>
-                <th className="py-2.5 pr-4">Sinxron Statusu</th>
-                <th className="py-2.5 text-right">Əməliyyat</th>
+                <th className="py-2 pr-4">E-poçt</th>
+                <th className="py-2 pr-4">Növ</th>
+                <th className="py-2 pr-4">Yaddaş / Kvota</th>
+                <th className="py-2">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
               {mailboxes.map((mb) => (
-                <tr key={mb.id} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
+                <tr key={mb.id}>
                   <td className="py-3 pr-4">
-                    <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">
-                      {mb.email_address}
-                    </p>
+                    <p className="font-semibold">{mb.address}</p>
                     <p className="text-xs text-[#737373]">{mb.display_name}</p>
                   </td>
                   <td className="py-3 pr-4">
-                    <p className="text-xs font-medium text-[#333333] dark:text-[#F2F2F2]">
-                      {mb.company_name || '—'}
-                    </p>
-                    <p className="text-xs text-[#737373]">@{mb.domain}</p>
-                  </td>
-                  <td className="py-3 pr-4 text-xs font-mono text-[#666666] dark:text-[#B5B5B5]">
-                    {mb.imap_host}:{mb.imap_port} / {mb.smtp_port}
-                  </td>
-                  <td className="py-3 pr-4">
-                    <Badge
-                      variant={
-                        mb.provision_status === 'provisioned' || mb.provision_status === 'linked'
-                          ? 'success'
-                          : mb.provision_status === 'error'
-                            ? 'danger'
-                            : 'warning'
-                      }
-                    >
-                      {mb.provision_status || 'gözləyir'}
+                    <Badge variant={mb.mailbox_type === 'shared' ? 'brand' : 'info'}>
+                      {mb.mailbox_type}
                     </Badge>
-                    {mb.provision_message && (
-                      <p className="text-[11px] text-[#737373] mt-1 max-w-xs truncate" title={mb.provision_message}>
-                        {mb.provision_message}
-                      </p>
-                    )}
                   </td>
-                  <td className="py-3 text-right">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      isLoading={retryingId === mb.id}
-                      onClick={() => handleRetryProvision(mb)}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5 mr-1" />
-                      Sinxron et
-                    </Button>
+                  <td className="py-3 pr-4 text-xs">
+                    {formatBytes(mb.used_bytes)} / {formatBytes(mb.quota_bytes)}
+                  </td>
+                  <td className="py-3">
+                    <Badge variant={mb.is_active ? 'success' : 'danger'}>
+                      {mb.is_active ? 'Aktiv' : 'Deaktiv'}
+                    </Badge>
                   </td>
                 </tr>
               ))}
               {mailboxes.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-sm text-[#737373]">
-                    ERP poçt qutusu tapılmadı.
+                  <td colSpan={4} className="py-6 text-center text-sm text-[#737373]">
+                    Poçt qutusu tapılmadı.
                   </td>
                 </tr>
               )}
@@ -172,127 +156,29 @@ export const ErpEmailTab: React.FC<ErpEmailTabProps> = ({
         </div>
       </Card>
 
-      {/* Outbox (Invite & Password Reset Emails) */}
-      <Card className="p-6 space-y-4">
-        <div>
-          <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
-            <Send className="h-4 w-4" />
-            Dəvət və Şifrə Linkləri Jurnalı — Outbox ({outbox.length})
-          </h3>
-          <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-            SMTP müvəqqəti bağlı olarsa belə, bütün şifrə təyin linklərini buradan kopyalayıb istifadəçiyə göndərə bilərsiniz
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
-                <th className="py-2.5 pr-4">Alıcı</th>
-                <th className="py-2.5 pr-4">Mövzu</th>
-                <th className="py-2.5 pr-4">Çatdırılma</th>
-                <th className="py-2.5 pr-4">Tarix</th>
-                <th className="py-2.5 text-right">Link</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
-              {outbox.map((item) => (
-                <tr key={item.id} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
-                  <td className="py-3 pr-4">
-                    <p className="font-medium text-[#333333] dark:text-[#F2F2F2]">
-                      {item.recipient_name}
-                    </p>
-                    <p className="text-xs text-[#737373]">{item.recipient_email}</p>
-                  </td>
-                  <td className="py-3 pr-4 text-xs text-[#3A3A3A] dark:text-[#CCCCCC]">
-                    {item.subject}
-                  </td>
-                  <td className="py-3 pr-4">
-                    <Badge
-                      variant={
-                        item.delivery_status === 'smtp_sent'
-                          ? 'success'
-                          : item.delivery_status?.includes('fail')
-                            ? 'danger'
-                            : 'warning'
-                      }
-                    >
-                      {item.delivery_status}
-                    </Badge>
-                    {item.delivery_error && (
-                      <p className="text-[11px] text-red-500 mt-0.5 max-w-xs truncate">
-                        {item.delivery_error}
-                      </p>
-                    )}
-                  </td>
-                  <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
-                    {formatDate(item.created_at)}
-                  </td>
-                  <td className="py-3 text-right">
-                    {item.action_url ? (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => copyLink(item.action_url, item.id)}
-                      >
-                        {copiedId === item.id ? (
-                          <Check className="h-3.5 w-3.5 mr-1" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5 mr-1" />
-                        )}
-                        Linki Kopyala
-                      </Button>
-                    ) : (
-                      <span className="text-xs text-[#999999]">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {outbox.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-sm text-[#737373]">
-                    Göndərilmiş dəvət/şifrə məktubu yoxdur.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {/* Provisioning Logs */}
-      <Card className="p-6 space-y-3">
-        <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
-          <Server className="h-4 w-4" />
-          Mail Server Sinxronizasiya Jurnalı ({provisionLogs.length})
-        </h3>
-        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-          {provisionLogs.map((l) => (
-            <div
-              key={l.id}
-              className="p-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] flex items-start justify-between gap-3 text-xs"
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                {l.success ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                ) : (
-                  <XCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
-                )}
-                <div className="min-w-0">
-                  <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">
-                    {l.action} · <span className="font-mono">{l.target_email}</span>
-                  </p>
-                  <p className="text-[#666666] dark:text-[#B5B5B5] mt-0.5 break-words">{l.detail}</p>
+      {aliases.length > 0 && (
+        <Card className="p-6 space-y-3">
+          <h3 className="text-base font-semibold">Alias & Paylama Qrupları ({aliases.length})</h3>
+          <div className="space-y-2 text-xs">
+            {aliases.map((al) => (
+              <div
+                key={al.id}
+                className="p-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] flex items-center justify-between gap-2"
+              >
+                <div>
+                  <span className="font-semibold text-sm">{al.source_address}</span>
+                  <span className="font-mono text-[#737373] ml-2">
+                    → {al.destination_addresses.join(', ')}
+                  </span>
                 </div>
+                <Badge variant={al.is_active ? 'success' : 'danger'}>
+                  {al.is_active ? 'Aktiv' : 'Deaktiv'}
+                </Badge>
               </div>
-              <span className="text-[11px] text-[#737373] shrink-0">{formatDate(l.created_at)}</span>
-            </div>
-          ))}
-          {provisionLogs.length === 0 && (
-            <p className="text-sm text-[#737373] text-center py-6">Sinxronizasiya qeydi yoxdur.</p>
-          )}
-        </div>
-      </Card>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 };
