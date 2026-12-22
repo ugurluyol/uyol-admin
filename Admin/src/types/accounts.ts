@@ -5,9 +5,19 @@ export interface CentralAccountRole {
   tenantId: string;
 }
 
+export type CentralCreatorType = 'ADMIN' | 'SERVICE' | 'SELF' | 'SYSTEM';
+
+export interface CentralAccountCreator {
+  type: CentralCreatorType | string;
+  uid?: string | null;
+  email?: string | null;
+  label: string;
+}
+
 export interface CentralAccount {
   uid: string;
   email?: string | null;
+  primaryEmail?: string | null;
   username?: string | null;
   phoneNumber?: string | null;
   firstName: string;
@@ -22,11 +32,20 @@ export interface CentralAccount {
   mfaEnabled: boolean;
   metadata: Record<string, unknown>;
   roles: CentralAccountRole[];
+  createdByUid?: string | null;
+  createdByEmail?: string | null;
+  createdByType?: CentralCreatorType | string;
+  createdBy?: CentralAccountCreator | null;
   lastLoginAt?: string | null;
   lockedUntil?: string | null;
   deletedAt?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
+  // Returned on POST /api/v1/admin/accounts when registration OTP is required
+  verificationRequired?: boolean;
+  targetEmail?: string | null;
+  expiresInSeconds?: number;
+  devOtp?: string;
 }
 
 export interface CentralRoleDefinition {
@@ -113,6 +132,20 @@ export interface AccountsHubHealth {
 }
 
 export const CENTRAL_SYSTEM_CODES = ['PLATFORM', 'UYOL', 'ERP'] as const;
+
+export const OTP_REQUIRED_ROLE_CODES = [
+  'ERP_ADMIN',
+  'UYOL_ADMIN',
+  'ERP_BUSINESS_ADMIN',
+  'ERP_USER',
+] as const;
+
+export const CENTRAL_CREATOR_TYPES: { value: CentralCreatorType; label: string }[] = [
+  { value: 'ADMIN', label: 'Admin tərəfindən' },
+  { value: 'SERVICE', label: 'Servis tərəfindən' },
+  { value: 'SELF', label: 'Özü qeydiyyatdan keçib' },
+  { value: 'SYSTEM', label: 'Sistem (seed)' },
+];
 
 export const CENTRAL_SERVICE_SCOPES = [
   'verify',

@@ -307,6 +307,26 @@ class AccountsHubSecurityTests(unittest.TestCase):
         reg_user = {"roles": [{"systemCode": "UYOL", "role": "UYOL_USER", "tenantId": ""}]}
         self.assertFalse(has_admin_panel_access(reg_user))
 
+        uyol_driver = {"roles": [{"systemCode": "UYOL", "role": "UYOL_DRIVER", "tenantId": ""}]}
+        self.assertFalse(has_admin_panel_access(uyol_driver))
+
+        erp_driver = {"roles": [{"systemCode": "ERP", "role": "ERP_DRIVER", "tenantId": ""}]}
+        self.assertFalse(has_admin_panel_access(erp_driver))
+
+    def test_public_allowlist_includes_registration_otp(self):
+        from app.accounts_router import ALLOWED_PUBLIC_PREFIXES, build_accounts_upstream_url
+
+        self.assertIn("api/v1/auth/registration/verify-otp", ALLOWED_PUBLIC_PREFIXES)
+        self.assertIn("api/v1/auth/registration/resend-otp", ALLOWED_PUBLIC_PREFIXES)
+        self.assertEqual(
+            build_accounts_upstream_url("api/v1/auth/registration/verify-otp", base_url="https://accounts.uyol.app"),
+            "https://accounts.uyol.app/api/v1/auth/registration/verify-otp",
+        )
+        self.assertEqual(
+            build_accounts_upstream_url("api/v1/auth/registration/resend-otp", base_url="https://accounts.uyol.app"),
+            "https://accounts.uyol.app/api/v1/auth/registration/resend-otp",
+        )
+
 
 class HeadlessMailProxyTests(unittest.TestCase):
     def test_valid_mail_server_urls(self):

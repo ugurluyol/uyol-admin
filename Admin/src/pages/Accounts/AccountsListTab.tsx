@@ -1,13 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   Copy,
   Edit3,
   KeyRound,
   LockOpen,
   LogOut,
+  MailCheck,
   MailPlus,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -25,7 +28,9 @@ import Badge from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
 import { accountsApi, extractAccountsError } from '../../api/accounts.api';
 import {
+  CENTRAL_CREATOR_TYPES,
   CENTRAL_SYSTEM_CODES,
+  OTP_REQUIRED_ROLE_CODES,
   type CentralAccount,
   type CentralAccountRole,
   type CentralRoleDefinition,
@@ -36,7 +41,30 @@ interface AccountsListTabProps {
   roles: CentralRoleDefinition[];
   includeDeleted: boolean;
   onToggleIncludeDeleted: (v: boolean) => void;
+  createdByFilter: string;
+  onChangeCreatedByFilter: (v: string) => void;
+  createdByTypeFilter: string;
+  onChangeCreatedByTypeFilter: (v: string) => void;
   onRefresh: () => Promise<void>;
+}
+
+function creatorBadgeInfo(acc: CentralAccount): { label: string; sub: string; variant: 'brand' | 'info' | 'slate' | 'warning' } {
+  const cType = (acc.createdBy?.type || acc.createdByType || '').toUpperCase();
+  const cEmail = acc.createdBy?.email || acc.createdByEmail || '';
+  const cLabel = acc.createdBy?.label || '';
+  if (cType === 'SELF' || cLabel === 'SELF_REGISTERED') {
+    return { label: 'Özü qeydiyyat', sub: 'SELF_REGISTERED', variant: 'slate' };
+  }
+  if (cType === 'SYSTEM' || cLabel === 'SYSTEM') {
+    return { label: 'Sistem (seed)', sub: 'SYSTEM', variant: 'warning' };
+  }
+  if (cType === 'SERVICE') {
+    return { label: 'Servis', sub: cEmail || cLabel || 'SERVICE', variant: 'info' };
+  }
+  if (cType === 'ADMIN' || cEmail) {
+    return { label: 'Admin', sub: cEmail || cLabel || 'ADMIN', variant: 'brand' };
+  }
+  return { label: '—', sub: '', variant: 'slate' };
 }
 
 function generateStrongPassword(): string {
@@ -74,6 +102,10 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
   roles,
   includeDeleted,
   onToggleIncludeDeleted,
+  createdByFilter,
+  onChangeCreatedByFilter,
+  createdByTypeFilter,
+  onChangeCreatedByTypeFilter,
   onRefresh,
 }) => {
   const { toast } = useToast();
@@ -81,11 +113,13 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
   const [search, setSearch] = useState('');
   const [sysFilter, setSysFilter] = useState<string>('ALL');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED' | 'DELETED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PENDING_OTP' | 'SUSPENDED' | 'DELETED'>('ALL');
+  const [creatorQueryInput, setCreatorQueryInput] = useState(createdByFilter);
 
   // Create Account panel
   const [showCreate, setShowCreate] = useState(false);
   const [email, setEmail] = useState('');
+  const [primaryEmail, setPrimaryEmail] = useState('');
   const [username, setUsername] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [firstName, setFirstName] = useState('');
@@ -95,6 +129,10 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
     { systemCode: 'UYOL', role: 'UYOL_ADMIN', tenantId: '' },
   ]);
   const [creating, setCreating] = useState(false);
+
+  // Registration OTP Activation Banner/Panel
+  const [otpPanel, setOtpPanel] = useState<{ email: string; code: string; accountLabel: string } | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
 
   // Invite Account panel
   const [showInvite, setShowInvite] = useState(false);
@@ -129,25 +167,38 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
   const [editFirst, setEditFirst] = useState('');
   const [editLast, setEditLast] = useState('');
   const [editEmail, setEditEmail] = useState('');
+  const [editPrimaryEmail, setEditPrimaryEmail] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editVerified, setEditVerified] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const createRequiresOtp = useMemo(
+    () =>
+      createRoles.some((r) =>
+        (OTP_REQUIRED_ROLE_CODES as readonly string[]).includes(r.role),
+      ),
+    [createRoles],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return accounts.filter((a) => {
+      const pendingOtp = !a.isActive && !a.emailVerified && !a.deletedAt;
       if (statusFilter === 'ACTIVE' && (!a.isActive || a.deletedAt)) return false;
-      if (statusFilter === 'SUSPENDED' && (a.isActive || a.deletedAt)) return false;
+      if (statusFilter === 'PENDING_OTP' && !pendingOtp) return false;
+      if (statusFilter === 'SUSPENDED' && (a.isActive || a.deletedAt || pendingOtp)) return false;
       if (statusFilter === 'DELETED' && !a.deletedAt) return false;
       if (sysFilter !== 'ALL' && !a.roles.some((r) => r.systemCode === sysFilter)) return false;
       if (roleFilter !== 'ALL' && !a.roles.some((r) => r.role === roleFilter)) return false;
       if (!q) return true;
       return (
         (a.email || '').toLowerCase().includes(q) ||
+        (a.primaryEmail || '').toLowerCase().includes(q) ||
         (a.username || '').toLowerCase().includes(q) ||
         (a.phoneNumber || '').toLowerCase().includes(q) ||
         (a.fullName || '').toLowerCase().includes(q) ||
+        (a.createdByEmail || '').toLowerCase().includes(q) ||
         a.uid.toLowerCase().includes(q)
       );
     });
@@ -155,8 +206,13 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() && !username.trim() && !phoneNumber.trim()) {
-      toast('error', 'Ən azı e-poçt, istifadəçi adı və ya telefon nömrəsi daxil edin');
+    const resolvedPrimary = (primaryEmail.trim() || email.trim()).toLowerCase();
+    if (!email.trim() && !primaryEmail.trim() && !username.trim() && !phoneNumber.trim()) {
+      toast('error', 'Ən azı e-poçt, əsas e-poçt, istifadəçi adı və ya telefon nömrəsi daxil edin');
+      return;
+    }
+    if (createRequiresOtp && !resolvedPrimary) {
+      toast('error', 'Seçilmiş rol üçün 6 rəqəmli OTP təsdiqi məcburidir — Əsas E-poçt (primaryEmail) daxil edin');
       return;
     }
     if (password.length < 8) {
@@ -165,8 +221,9 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
     }
     setCreating(true);
     try {
-      await accountsApi.createAccount({
+      const created = await accountsApi.createAccount({
         email: email.trim().toLowerCase() || undefined,
+        primaryEmail: resolvedPrimary || undefined,
         username: username.trim() || undefined,
         phoneNumber: phoneNumber.trim() || undefined,
         password,
@@ -176,9 +233,23 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
         isVerified: true,
         roles: createRoles,
       });
-      toast('success', 'Hesab accounts.uyol.app sistemində yaradıldı');
+      if (created.verificationRequired) {
+        const target = created.targetEmail || resolvedPrimary;
+        toast(
+          'info',
+          `Hesab yaradıldı, lakin aktivləşmə üçün ${target} ünvanına göndərilən 6 rəqəmli OTP təsdiqi tələb olunur`,
+        );
+        setOtpPanel({
+          email: target,
+          code: created.devOtp || '',
+          accountLabel: created.fullName || created.email || target,
+        });
+      } else {
+        toast('success', 'Hesab accounts.uyol.app sistemində yaradıldı');
+      }
       setShowCreate(false);
       setEmail('');
+      setPrimaryEmail('');
       setUsername('');
       setPhoneNumber('');
       setFirstName('');
@@ -189,6 +260,38 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
       toast('error', extractAccountsError(err, 'Hesab yaradılmadı'));
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpPanel || !otpPanel.email.trim() || !otpPanel.code.trim()) return;
+    setOtpBusy(true);
+    try {
+      await accountsApi.verifyRegistrationOtp(otpPanel.email.trim().toLowerCase(), otpPanel.code.trim());
+      toast('success', `OTP təsdiqləndi — ${otpPanel.accountLabel} aktivləşdirildi!`);
+      setOtpPanel(null);
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err, 'OTP kodu yanlışdır və ya vaxtı bitib'));
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpPanel || !otpPanel.email.trim()) return;
+    setOtpBusy(true);
+    try {
+      const res = await accountsApi.resendRegistrationOtp(otpPanel.email.trim().toLowerCase());
+      if (res.devOtp) {
+        setOtpPanel((prev) => (prev ? { ...prev, code: res.devOtp || '' } : prev));
+      }
+      toast('success', `Yeni 6 rəqəmli OTP kodu göndərildi (${res.targetEmail})`);
+    } catch (err) {
+      toast('error', extractAccountsError(err, 'OTP yenidən göndərilmədi'));
+    } finally {
+      setOtpBusy(false);
     }
   };
 
@@ -311,6 +414,7 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
     setEditFirst(acc.firstName || '');
     setEditLast(acc.lastName || '');
     setEditEmail(acc.email || '');
+    setEditPrimaryEmail(acc.primaryEmail || acc.email || '');
     setEditUsername(acc.username || '');
     setEditPhone(acc.phoneNumber || '');
     setEditVerified(acc.isVerified);
@@ -325,6 +429,7 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
         firstName: editFirst.trim(),
         lastName: editLast.trim(),
         email: editEmail.trim().toLowerCase() || undefined,
+        primaryEmail: editPrimaryEmail.trim().toLowerCase() || undefined,
         username: editUsername.trim() || undefined,
         phoneNumber: editPhone.trim() || undefined,
         isVerified: editVerified,
@@ -408,9 +513,60 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
             >
               <option value="ALL">Bütün statuslar</option>
               <option value="ACTIVE">Aktiv</option>
+              <option value="PENDING_OTP">OTP gözləyir</option>
               <option value="SUSPENDED">Dayandırılıb</option>
               <option value="DELETED">Silinmişlər</option>
             </select>
+
+            <select
+              value={createdByTypeFilter}
+              onChange={(e) => onChangeCreatedByTypeFilter(e.target.value)}
+              className="h-10 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-sm"
+            >
+              <option value="">Yaradan növü: Hamısı</option>
+              {CENTRAL_CREATOR_TYPES.map((ct) => (
+                <option key={ct.value} value={ct.value}>
+                  {ct.label}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={creatorQueryInput}
+                onChange={(e) => setCreatorQueryInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    onChangeCreatedByFilter(creatorQueryInput.trim());
+                  }
+                }}
+                placeholder="Yaradan (email, UID, SELF, SYSTEM)"
+                className="h-10 px-3 w-56 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => onChangeCreatedByFilter(creatorQueryInput.trim())}
+              >
+                Filtr
+              </Button>
+              {createdByFilter && (
+                <button
+                  type="button"
+                  title="Yaradan filtrini təmizlə"
+                  onClick={() => {
+                    setCreatorQueryInput('');
+                    onChangeCreatedByFilter('');
+                  }}
+                  className="p-2 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] text-[#737373] hover:text-red-500"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
 
             <label className="inline-flex items-center gap-1.5 text-xs text-[#666666] dark:text-[#B5B5B5] cursor-pointer px-2">
               <input
@@ -464,6 +620,13 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                 onChange={(e) => setEmail(e.target.value)}
               />
               <Input
+                label={`Əsas E-poçt (primaryEmail)${createRequiresOtp ? ' *' : ''}`}
+                type="email"
+                placeholder="OTP və şifrə bərpası üçün (boşsa e-poçt götürülür)"
+                value={primaryEmail}
+                onChange={(e) => setPrimaryEmail(e.target.value)}
+              />
+              <Input
                 label="İstifadəçi adı (username)"
                 placeholder="məs: kamran.aliyev"
                 value={username}
@@ -510,6 +673,12 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                 />
               </div>
             </div>
+
+            {createRequiresOtp && (
+              <div className="p-3 rounded-[10px] bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200">
+                <strong>Qeydiyyat OTP qaydası:</strong> <code>UYOL_ADMIN</code>, <code>ERP_ADMIN</code>, <code>ERP_BUSINESS_ADMIN</code> və <code>ERP_USER</code> hesabları ilkin olaraq <strong>deaktiv (`isActive: false`)</strong> yaranır və <code>primaryEmail</code> ünvanına 6 rəqəmli aktivləşdirmə OTP kodu göndərilir.
+              </div>
+            )}
 
             {/* Multi-system role assignments */}
             <div className="space-y-2">
@@ -716,6 +885,57 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
         )}
       </Card>
 
+      {/* Registration OTP Verification Panel */}
+      {otpPanel && (
+        <Card className="p-5 border-2 border-[#DDF32C] bg-[#1E1E1E] text-white space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-semibold text-[#DDF32C] flex items-center gap-2">
+                <MailCheck className="h-4 w-4" />
+                Qeydiyyat OTP Aktivləşdirməsi — {otpPanel.accountLabel}
+              </h4>
+              <p className="text-xs text-[#CCCCCC] mt-0.5">
+                6 rəqəmli OTP kodu <strong>{otpPanel.email}</strong> ünvanına göndərilib. Təsdiqləndikdə hesab aktivləşəcək (`isActive: true`).
+              </p>
+            </div>
+            <button type="button" onClick={() => setOtpPanel(null)} className="text-[#CCCCCC] hover:text-white">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <form onSubmit={handleVerifyOtp} className="flex flex-col sm:flex-row gap-2.5 items-end">
+            <div className="flex-1">
+              <label className="block text-[11px] text-[#CCCCCC] mb-1">Əsas E-poçt (`primaryEmail`)</label>
+              <input
+                type="email"
+                value={otpPanel.email}
+                onChange={(e) => setOtpPanel({ ...otpPanel, email: e.target.value })}
+                className="w-full h-10 px-3 rounded-[10px] bg-[#2C2C2C] border border-[#444444] text-sm text-white"
+                required
+              />
+            </div>
+            <div className="w-full sm:w-44">
+              <label className="block text-[11px] text-[#CCCCCC] mb-1">6 rəqəmli OTP kodu</label>
+              <input
+                type="text"
+                placeholder="482910"
+                value={otpPanel.code}
+                onChange={(e) => setOtpPanel({ ...otpPanel, code: e.target.value })}
+                className="w-full h-10 px-3 rounded-[10px] bg-[#2C2C2C] border border-[#444444] text-sm font-mono text-white"
+                required
+              />
+            </div>
+            <Button type="button" size="sm" variant="secondary" isLoading={otpBusy} onClick={handleResendOtp}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1" />
+              Yenidən Göndər
+            </Button>
+            <Button type="submit" size="sm" variant="primary" isLoading={otpBusy}>
+              <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+              OTP Təsdiqlə
+            </Button>
+          </form>
+        </Card>
+      )}
+
       {/* Edit Account Inline Card */}
       {editTarget && (
         <Card className="p-5 border-2 border-[#DDF32C] space-y-4">
@@ -731,6 +951,12 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
             <Input label="Ad" value={editFirst} onChange={(e) => setEditFirst(e.target.value)} />
             <Input label="Soyad" value={editLast} onChange={(e) => setEditLast(e.target.value)} />
             <Input label="E-poçt" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
+            <Input
+              label="Əsas E-poçt (primaryEmail)"
+              type="email"
+              value={editPrimaryEmail}
+              onChange={(e) => setEditPrimaryEmail(e.target.value)}
+            />
             <Input label="İstifadəçi adı" value={editUsername} onChange={(e) => setEditUsername(e.target.value)} />
             <Input label="Telefon" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
             <div className="flex items-end pb-2">
@@ -743,7 +969,7 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                 Təsdiqlənmiş hesab (`isVerified`)
               </label>
             </div>
-            <div className="md:col-span-3 flex justify-end gap-2">
+            <div className="md:col-span-2 flex justify-end gap-2">
               <Button type="button" size="sm" variant="secondary" onClick={() => setEditTarget(null)}>
                 Ləğv et
               </Button>
@@ -876,6 +1102,7 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
               <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
                 <th className="py-2.5 pr-4">Hesab</th>
                 <th className="py-2.5 pr-4">Sistem & Rollar</th>
+                <th className="py-2.5 pr-4">Yaradan</th>
                 <th className="py-2.5 pr-4">Status & 2FA</th>
                 <th className="py-2.5 pr-4">Son Giriş</th>
                 <th className="py-2.5 text-right">Əməliyyatlar</th>
@@ -884,6 +1111,9 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
             <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
               {filtered.map((acc) => {
                 const isLocked = Boolean(acc.lockedUntil && new Date(acc.lockedUntil) > new Date());
+                const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
+                const creator = creatorBadgeInfo(acc);
+                const otpTargetEmail = acc.primaryEmail || acc.email || '';
                 return (
                   <tr key={acc.uid} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
                     <td className="py-3 pr-4">
@@ -893,6 +1123,11 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                       <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
                         {acc.email || acc.phoneNumber || acc.username}
                       </p>
+                      {acc.primaryEmail && acc.primaryEmail !== acc.email && (
+                        <p className="text-[11px] text-[#737373]">
+                          Əsas: <span className="font-mono">{acc.primaryEmail}</span>
+                        </p>
+                      )}
                       <p className="text-[10px] font-mono text-[#8C8C8C]">{acc.uid.slice(0, 12)}...</p>
                     </td>
                     <td className="py-3 pr-4">
@@ -909,11 +1144,23 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                       </div>
                     </td>
                     <td className="py-3 pr-4">
+                      <div className="space-y-0.5">
+                        <Badge variant={creator.variant}>{creator.label}</Badge>
+                        {creator.sub && (
+                          <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5] truncate max-w-[160px]" title={creator.sub}>
+                            {creator.sub}
+                          </p>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 pr-4">
                       <div className="flex flex-wrap gap-1.5">
                         {acc.deletedAt ? (
                           <Badge variant="danger">Silinib</Badge>
                         ) : acc.isActive ? (
                           <Badge variant="success">Aktiv</Badge>
+                        ) : pendingOtp ? (
+                          <Badge variant="warning">OTP gözləyir</Badge>
                         ) : (
                           <Badge variant="warning">Dayandırılıb</Badge>
                         )}
@@ -933,6 +1180,22 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
                           </Button>
                         ) : (
                           <>
+                            {pendingOtp && otpTargetEmail && (
+                              <button
+                                type="button"
+                                title="Qeydiyyat OTP-sini təsdiqlə / yenidən göndər"
+                                onClick={() =>
+                                  setOtpPanel({
+                                    email: otpTargetEmail,
+                                    code: '',
+                                    accountLabel: acc.fullName || acc.email || otpTargetEmail,
+                                  })
+                                }
+                                className="p-1.5 rounded-[8px] border border-[#DDF32C] bg-[#DDF32C]/20 text-[#1E1E1E] dark:text-[#DDF32C] hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
+                              >
+                                <MailCheck className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               title="Hesabı redaktə et"
@@ -1007,7 +1270,7 @@ export const AccountsListTab: React.FC<AccountsListTabProps> = ({
               })}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-sm text-[#737373]">
+                  <td colSpan={6} className="py-8 text-center text-sm text-[#737373]">
                     Filtrə uyğun hesab tapılmadı.
                   </td>
                 </tr>

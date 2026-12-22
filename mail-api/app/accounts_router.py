@@ -30,6 +30,8 @@ ACCOUNTS_USER_AGENT = "UYOL-Admin-Bridge/2.0 (Mozilla/5.0)"
 ALLOWED_PUBLIC_PREFIXES = (
     "api/v1/auth/login",
     "api/v1/auth/login/mfa",
+    "api/v1/auth/registration/verify-otp",
+    "api/v1/auth/registration/resend-otp",
     "api/v1/auth/refresh",
     "api/v1/auth/forgot-password",
     "api/v1/auth/reset-password",
@@ -97,6 +99,7 @@ def normalize_accounts_profile(account_data: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "uid": str(account_data.get("uid") or ""),
         "email": account_data.get("email") or "",
+        "primaryEmail": account_data.get("primaryEmail") or account_data.get("email") or "",
         "username": account_data.get("username") or "",
         "phoneNumber": account_data.get("phoneNumber") or "",
         "firstName": first_name,
@@ -108,6 +111,11 @@ def normalize_accounts_profile(account_data: Dict[str, Any]) -> Dict[str, Any]:
         "mfaEnabled": bool(account_data.get("mfaEnabled")),
         "isActive": bool(account_data.get("isActive", True)),
         "isVerified": bool(account_data.get("isVerified", False)),
+        "emailVerified": bool(account_data.get("emailVerified", False)),
+        "createdByUid": account_data.get("createdByUid"),
+        "createdByEmail": account_data.get("createdByEmail"),
+        "createdByType": account_data.get("createdByType"),
+        "createdBy": account_data.get("createdBy"),
         "authSource": "accounts.uyol.app",
     }
 
@@ -208,6 +216,7 @@ async def sync_account_to_central(
                     f"{ACCOUNTS_API_BASE_URL}/api/v1/admin/accounts",
                     json={
                         "email": email_norm,
+                        "primaryEmail": email_norm,
                         "password": password or "ChangeMe123!",
                         "firstName": first_name or "",
                         "lastName": last_name or "",

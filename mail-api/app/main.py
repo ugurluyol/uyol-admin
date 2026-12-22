@@ -365,7 +365,21 @@ async def unified_login(payload: LoginPayload):
             raise HTTPException(status_code=423, detail=detail)
 
         if accounts_resp.status_code == 403:
-            raise HTTPException(status_code=403, detail="Bu hesab accounts.uyol.app sistemində dayandırılıb.")
+            upstream_detail = ""
+            try:
+                upstream_detail = str(accounts_resp.json().get("detail") or "").strip()
+            except Exception:
+                pass
+            lower_detail = upstream_detail.lower()
+            if "not verified" in lower_detail or "registration otp" in lower_detail or "otp" in lower_detail:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Hesabın əsas e-poçtu hələ qeydiyyat OTP kodu ilə təsdiqlənməyib. Zəhmət olmasa 6 rəqəmli OTP kodunu təsdiqləyin.",
+                )
+            raise HTTPException(
+                status_code=403,
+                detail=upstream_detail or "Bu hesab accounts.uyol.app sistemində dayandırılıb.",
+            )
 
         if accounts_resp.status_code == 200:
             acc_body = accounts_resp.json()

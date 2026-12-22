@@ -158,15 +158,59 @@ export const accountsApi = {
     return data;
   },
 
-  forgotPassword: async (identifier: string): Promise<{ ok: boolean; message?: string; devToken?: string }> => {
+  forgotPassword: async (
+    identifier: string,
+  ): Promise<{
+    ok: boolean;
+    message?: string;
+    targetEmail?: string;
+    expiresInSeconds?: number;
+    devOtp?: string;
+    devResetToken?: string;
+    devToken?: string;
+  }> => {
     const { data } = await publicAccountsClient.post('/api/v1/auth/forgot-password', { identifier });
     return data;
   },
 
-  resetPasswordConfirm: async (token: string, newPassword: string): Promise<{ ok: boolean }> => {
-    const { data } = await publicAccountsClient.post('/api/v1/auth/reset-password', {
-      token,
-      newPassword,
+  resetPasswordConfirm: async (payload: {
+    email?: string;
+    otp?: string;
+    token?: string;
+    newPassword: string;
+  }): Promise<{ ok: boolean; revokedSessions?: number }> => {
+    const { data } = await publicAccountsClient.post('/api/v1/auth/reset-password', payload);
+    return data;
+  },
+
+  verifyRegistrationOtp: async (
+    email: string,
+    code: string,
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    tokenType?: string;
+    expiresInSeconds?: number;
+    sessionId?: string;
+    account: CentralAccount;
+  }> => {
+    const { data } = await publicAccountsClient.post('/api/v1/auth/registration/verify-otp', {
+      email,
+      code,
+    });
+    return data;
+  },
+
+  resendRegistrationOtp: async (
+    email: string,
+  ): Promise<{
+    ok: boolean;
+    targetEmail: string;
+    expiresInSeconds?: number;
+    devOtp?: string;
+  }> => {
+    const { data } = await publicAccountsClient.post('/api/v1/auth/registration/resend-otp', {
+      email,
     });
     return data;
   },
@@ -211,10 +255,12 @@ export const accountsApi = {
   updateMe: async (payload: {
     firstName?: string;
     lastName?: string;
+    primaryEmail?: string;
     username?: string;
     phoneNumber?: string;
     avatarUrl?: string;
     language?: string;
+    metadata?: Record<string, unknown>;
   }): Promise<CentralAccount> => {
     const { data } = await accountsClient.patch<CentralAccount>('/api/v1/accounts/me', payload);
     localStorage.setItem(ACCOUNTS_USER_KEY, JSON.stringify(data));
@@ -321,6 +367,9 @@ export const accountsApi = {
     role?: string;
     systemCode?: string;
     tenantId?: string;
+    createdBy?: string;
+    createdByUid?: string;
+    createdByType?: string;
     isActive?: boolean;
     isVerified?: boolean;
     includeDeleted?: boolean;
@@ -338,6 +387,7 @@ export const accountsApi = {
 
   createAccount: async (payload: {
     email?: string;
+    primaryEmail?: string;
     username?: string;
     phoneNumber?: string;
     password: string;
@@ -357,6 +407,7 @@ export const accountsApi = {
     uid: string,
     payload: {
       email?: string;
+      primaryEmail?: string;
       username?: string;
       phoneNumber?: string;
       firstName?: string;

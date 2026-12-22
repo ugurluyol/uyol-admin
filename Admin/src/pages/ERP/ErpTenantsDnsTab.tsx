@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   Building2,
   Check,
+  CheckCircle2,
   Copy,
   KeyRound,
   LogOut,
+  MailCheck,
   MailPlus,
   Plus,
   RefreshCw,
@@ -88,21 +90,27 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
+  const [primaryEmail, setPrimaryEmail] = useState('');
   const [username, setUsername] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [createMailbox, setCreateMailbox] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Created credentials/invite banner
+  // Created credentials/invite + OTP banner
   const [createdResult, setCreatedResult] = useState<{
     companyName: string;
     tenantId: string;
     email: string;
+    primaryEmail?: string;
     password?: string;
     inviteUrl?: string;
     mailboxCreated?: boolean;
+    verificationRequired?: boolean;
+    otpCode?: string;
+    otpVerified?: boolean;
   } | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Search & Reset password
@@ -163,6 +171,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
     setSubmitting(true);
     try {
       const cleanEmail = email.trim().toLowerCase();
+      const cleanPrimaryEmail = (primaryEmail.trim() || cleanEmail).toLowerCase();
 
       if (mode === 'create') {
         if (password.length < 8) {
@@ -173,6 +182,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
 
         const acc = await accountsApi.createAccount({
           email: cleanEmail,
+          primaryEmail: cleanPrimaryEmail,
           username: username.trim() || undefined,
           phoneNumber: phoneNumber.trim() || undefined,
           password,
@@ -214,10 +224,19 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           companyName: companyName.trim(),
           tenantId: resolvedTenant,
           email: cleanEmail,
+          primaryEmail: acc.targetEmail || cleanPrimaryEmail,
           password,
           mailboxCreated,
+          verificationRequired: Boolean(acc.verificationRequired),
+          otpCode: acc.devOtp || '',
+          otpVerified: !acc.verificationRequired,
         });
-        toast('success', `Şirkət Biznes Admin hesabı yaradıldı (${cleanEmail})`);
+        toast(
+          acc.verificationRequired ? 'info' : 'success',
+          acc.verificationRequired
+            ? `Biznes Admin yaradıldı! Aktivləşdirmək üçün ${acc.targetEmail || cleanPrimaryEmail} ünvanına göndərilən 6 rəqəmli OTP təsdiqlənməlidir.`
+            : `Şirkət Biznes Admin hesabı yaradıldı (${cleanEmail})`,
+        );
       } else {
         const inv = await accountsApi.inviteAccount({
           email: cleanEmail,
@@ -250,6 +269,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
       setFirstName('');
       setLastName('');
       setEmail('');
+      setPrimaryEmail('');
       setUsername('');
       setPhoneNumber('');
       setPassword('');
@@ -258,6 +278,40 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
       toast('error', extractAccountsError(err, 'Biznes Admin hesabı yaradılmadı'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleVerifyBusinessOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createdResult?.primaryEmail || !createdResult.otpCode?.trim()) return;
+    setOtpBusy(true);
+    try {
+      await accountsApi.verifyRegistrationOtp(createdResult.primaryEmail, createdResult.otpCode.trim());
+      setCreatedResult((prev) =>
+        prev ? { ...prev, otpVerified: true, verificationRequired: false } : prev,
+      );
+      toast('success', `OTP təsdiqləndi! ${createdResult.companyName} Biznes Admin hesabı aktivdir.`);
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err, 'OTP kodu yanlışdır və ya vaxtı bitib'));
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleResendBusinessOtp = async () => {
+    if (!createdResult?.primaryEmail) return;
+    setOtpBusy(true);
+    try {
+      const res = await accountsApi.resendRegistrationOtp(createdResult.primaryEmail);
+      if (res.devOtp) {
+        setCreatedResult((prev) => (prev ? { ...prev, otpCode: res.devOtp || '' } : prev));
+      }
+      toast('success', `Yeni 6 rəqəmli OTP kodu göndərildi (${res.targetEmail})`);
+    } catch (err) {
+      toast('error', extractAccountsError(err, 'OTP yenidən göndərilmədi'));
+    } finally {
+      setOtpBusy(false);
     }
   };
 
@@ -388,6 +442,13 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           {mode === 'create' && (
             <>
               <Input
+                label="Əsas E-poçt (primaryEmail — OTP & bərpa)"
+                type="email"
+                placeholder="Boş buraxılsa biznes admin e-poçtu götürülür"
+                value={primaryEmail}
+                onChange={(e) => setPrimaryEmail(e.target.value)}
+              />
+              <Input
                 label="İstifadəçi adı (istəyə bağlı)"
                 placeholder="məs: azlogistika.admin"
                 value={username}
@@ -415,7 +476,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                   required
                 />
               </div>
-              <div className="flex items-end pb-2">
+              <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-2 text-xs text-[#3A3A3A] dark:text-[#CCCCCC] cursor-pointer">
                   <input
                     type="checkbox"
@@ -424,6 +485,9 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                   />
                   `@uyol.app` ünvanı üçün poçt qutusu aç
                 </label>
+                <span className="text-[11px] text-[#737373]">
+                  Qeyd: `ERP_BUSINESS_ADMIN` hesabı yaradıldıqda `primaryEmail`-ə 6 rəqəmli aktivləşdirmə OTP kodu göndərilir.
+                </span>
               </div>
             </>
           )}
@@ -490,6 +554,45 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                   Linki Kopyala
                 </Button>
               </div>
+            )}
+            {createdResult.verificationRequired && createdResult.primaryEmail && (
+              <form
+                onSubmit={handleVerifyBusinessOtp}
+                className="pt-2.5 mt-2 border-t border-white/15 flex flex-col sm:flex-row items-end gap-2"
+              >
+                <div className="flex-1 text-xs text-[#CCCCCC]">
+                  <p className="font-semibold text-[#DDF32C]">
+                    OTP Təsdiqi Gözləyir ({createdResult.primaryEmail})
+                  </p>
+                  <p className="text-[11px] mt-0.5">
+                    6 rəqəmli qeydiyyat OTP kodunu daxil edin ki, hesab dərhal aktivləşsin (`isActive: true`).
+                  </p>
+                </div>
+                <input
+                  type="text"
+                  placeholder="6 rəqəmli OTP"
+                  value={createdResult.otpCode || ''}
+                  onChange={(e) =>
+                    setCreatedResult((prev) => (prev ? { ...prev, otpCode: e.target.value } : prev))
+                  }
+                  className="h-9 px-3 w-36 rounded-[10px] bg-[#2C2C2C] border border-[#444444] text-xs font-mono text-white"
+                  required
+                />
+                <Button type="button" size="sm" variant="secondary" isLoading={otpBusy} onClick={handleResendBusinessOtp}>
+                  <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                  Yenidən Göndər
+                </Button>
+                <Button type="submit" size="sm" variant="primary" isLoading={otpBusy}>
+                  <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                  Aktivləşdir
+                </Button>
+              </form>
+            )}
+            {createdResult.otpVerified && !createdResult.inviteUrl && (
+              <p className="text-xs text-emerald-400 flex items-center gap-1.5 pt-1">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Hesab aktivdir və girişə hazırdır.
+              </p>
             )}
           </div>
         )}
@@ -561,6 +664,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                 <th className="py-2.5 pr-4">Şirkət / Tenant ID</th>
                 <th className="py-2.5 pr-4">Biznes Admin</th>
                 <th className="py-2.5 pr-4">ERP Rolu</th>
+                <th className="py-2.5 pr-4">Yaradan</th>
                 <th className="py-2.5 pr-4">Status</th>
                 <th className="py-2.5 pr-4">Son Giriş</th>
                 <th className="py-2.5 text-right">Əməliyyatlar</th>
@@ -570,6 +674,15 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
               {businessAdmins.map((acc) => {
                 const erpRole = acc.roles.find((r) => r.systemCode === 'ERP');
                 const compName = String(acc.metadata?.companyName || erpRole?.tenantId || '—');
+                const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
+                const creatorLabel =
+                  acc.createdBy?.email ||
+                  acc.createdByEmail ||
+                  (acc.createdByType === 'SELF'
+                    ? 'Özü qeydiyyat'
+                    : acc.createdByType === 'SYSTEM'
+                      ? 'Sistem'
+                      : '—');
                 return (
                   <tr key={acc.uid} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
                     <td className="py-3 pr-4">
@@ -583,15 +696,21 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                       <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
                         {acc.email || acc.phoneNumber}
                       </p>
+                      {acc.primaryEmail && acc.primaryEmail !== acc.email && (
+                        <p className="text-[11px] text-[#737373]">Əsas: {acc.primaryEmail}</p>
+                      )}
                     </td>
                     <td className="py-3 pr-4">
                       <Badge variant={erpRole?.role === 'ERP_BUSINESS_ADMIN' ? 'brand' : 'info'}>
                         {erpRole?.role || 'ERP_BUSINESS_ADMIN'}
                       </Badge>
                     </td>
+                    <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
+                      {creatorLabel}
+                    </td>
                     <td className="py-3 pr-4">
-                      <Badge variant={acc.isActive ? 'success' : 'danger'}>
-                        {acc.isActive ? 'Aktiv' : 'Dayandırılıb'}
+                      <Badge variant={acc.isActive ? 'success' : pendingOtp ? 'warning' : 'danger'}>
+                        {acc.isActive ? 'Aktiv' : pendingOtp ? 'OTP gözləyir' : 'Dayandırılıb'}
                       </Badge>
                     </td>
                     <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
@@ -599,6 +718,26 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                     </td>
                     <td className="py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        {pendingOtp && (acc.primaryEmail || acc.email) && (
+                          <button
+                            type="button"
+                            title="Qeydiyyat OTP-sini təsdiqlə / yenidən göndər"
+                            onClick={() =>
+                              setCreatedResult({
+                                companyName: compName,
+                                tenantId: erpRole?.tenantId || 'global',
+                                email: acc.email || '',
+                                primaryEmail: acc.primaryEmail || acc.email || '',
+                                verificationRequired: true,
+                                otpCode: '',
+                                otpVerified: false,
+                              })
+                            }
+                            className="p-1.5 rounded-[8px] border border-[#DDF32C] bg-[#DDF32C]/20 hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
+                          >
+                            <MailCheck className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           title="Şifrəni sıfırla"
@@ -637,7 +776,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
               })}
               {businessAdmins.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-sm text-[#737373]">
+                  <td colSpan={7} className="py-8 text-center text-sm text-[#737373]">
                     Hələ şirkət biznes admin hesabı yaradılmayıb. Yuxarıdakı formdan ilk biznes admini açın.
                   </td>
                 </tr>

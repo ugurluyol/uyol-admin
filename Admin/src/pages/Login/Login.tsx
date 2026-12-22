@@ -10,7 +10,7 @@ import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import BrandLogo from '../../components/ui/BrandLogo';
-import { Mail, Eye, EyeOff, ShieldCheck, KeyRound, ArrowLeft } from 'lucide-react';
+import { Mail, Eye, EyeOff, ShieldCheck, KeyRound, ArrowLeft, CheckCircle2, RefreshCw } from 'lucide-react';
 
 const loginSchema = z.object({
   emailOrPhone: z.string().min(1, 'E-poçt, istifadəçi adı və ya telefon daxil edilməlidir'),
@@ -18,7 +18,7 @@ const loginSchema = z.object({
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
-type AuthView = 'login' | 'mfa' | 'forgot' | 'reset';
+type AuthView = 'login' | 'mfa' | 'forgot' | 'reset' | 'verify-otp';
 
 export const Login: React.FC = () => {
   const { login, completeMfaLogin } = useAuth();
@@ -34,10 +34,17 @@ export const Login: React.FC = () => {
   const [mfaCode, setMfaCode] = useState('');
   const [pendingCreds, setPendingCreds] = useState<LoginFormValues | null>(null);
 
-  // Forgot / Reset password via accounts.uyol.app
+  // Forgot / Reset password via accounts.uyol.app (6-digit OTP to primaryEmail)
   const [forgotIdentifier, setForgotIdentifier] = useState('');
-  const [resetToken, setResetToken] = useState('');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
+
+  // Registration OTP verification (for ERP_ADMIN / UYOL_ADMIN / ERP_BUSINESS_ADMIN / ERP_USER)
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [resendingOtp, setResendingOtp] = useState(false);
+  const [pendingOtpPrompt, setPendingOtpPrompt] = useState<string | null>(null);
 
   const {
     register,
@@ -53,6 +60,7 @@ export const Login: React.FC = () => {
 
   const onSubmit = async (values: LoginFormValues) => {
     setIsSubmitting(true);
+    setPendingOtpPrompt(null);
     try {
       const result = await login(values);
       if (result.mfaRequired && result.mfaChallengeToken) {
@@ -70,6 +78,15 @@ export const Login: React.FC = () => {
         error.response?.data?.message ||
         error.response?.data?.detail ||
         'Giriş uğursuz oldu. Məlumatları yoxlayın.';
+      const lower = String(apiMessage).toLowerCase();
+      if (
+        error.response?.status === 403 &&
+        (lower.includes('otp') || lower.includes('təsdiqlənməyib') || lower.includes('not verified'))
+      ) {
+        const candidateEmail = values.emailOrPhone.includes('@') ? values.emailOrPhone.trim().toLowerCase() : '';
+        if (candidateEmail) setOtpEmail(candidateEmail);
+        setPendingOtpPrompt(apiMessage);
+      }
       toast('error', apiMessage);
     } finally {
       setIsSubmitting(false);
@@ -108,9 +125,20 @@ export const Login: React.FC = () => {
     setIsSubmitting(true);
     try {
       const res = await accountsApi.forgotPassword(forgotIdentifier.trim());
-      toast('success', res.message || 'Şifrə sıfırlama sorğusu göndərildi');
-      if (res.devToken) {
-        setResetToken(res.devToken);
+      toast(
+        'success',
+        res.targetEmail
+          ? `6 rəqəmli şifrə bərpa OTP kodu ${res.targetEmail} ünvanına göndərildi`
+          : res.message || 'Şifrə bərpa OTP kodu əsas e-poçt ünvanına göndərildi',
+      );
+      if (res.targetEmail) {
+        setResetEmail(res.targetEmail);
+      } else if (forgotIdentifier.includes('@')) {
+        setResetEmail(forgotIdentifier.trim().toLowerCase());
+      }
+      const devCode = res.devOtp || res.devResetToken || res.devToken;
+      if (devCode) {
+        setResetOtp(devCode);
       }
       setView('reset');
     } catch (error) {
@@ -122,21 +150,62 @@ export const Login: React.FC = () => {
 
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetToken.trim() || resetNewPassword.length < 8) {
-      toast('error', 'Sıfırlama kodu və minimum 8 simvollu yeni şifrə daxil edin');
+    if (!resetOtp.trim() || resetNewPassword.length < 8) {
+      toast('error', '6 rəqəmli OTP kodu və minimum 8 simvollu yeni şifrə daxil edin');
       return;
     }
     setIsSubmitting(true);
     try {
-      await accountsApi.resetPasswordConfirm(resetToken.trim(), resetNewPassword);
+      await accountsApi.resetPasswordConfirm({
+        email: resetEmail.trim().toLowerCase() || undefined,
+        otp: resetOtp.trim(),
+        newPassword: resetNewPassword,
+      });
       toast('success', 'Şifrəniz yeniləndi! Yeni şifrə ilə daxil ola bilərsiniz.');
-      setResetToken('');
+      setResetOtp('');
       setResetNewPassword('');
       setView('login');
     } catch (error) {
       toast('error', extractAccountsError(error, 'Şifrə yenilənmədi'));
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleVerifyRegistrationOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpEmail.trim() || !otpCode.trim()) {
+      toast('error', 'Əsas e-poçt ünvanını və 6 rəqəmli OTP kodunu daxil edin');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await accountsApi.verifyRegistrationOtp(otpEmail.trim().toLowerCase(), otpCode.trim());
+      toast('success', 'Hesabınız OTP ilə aktivləşdirildi! İndi daxil ola bilərsiniz.');
+      setOtpCode('');
+      setPendingOtpPrompt(null);
+      setView('login');
+    } catch (error) {
+      toast('error', extractAccountsError(error, 'OTP kodu yanlışdır və ya vaxtı bitib'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResendRegistrationOtp = async () => {
+    if (!otpEmail.trim()) {
+      toast('error', 'OTP yenidən göndərmək üçün əsas e-poçt (primaryEmail) daxil edin');
+      return;
+    }
+    setResendingOtp(true);
+    try {
+      const res = await accountsApi.resendRegistrationOtp(otpEmail.trim().toLowerCase());
+      if (res.devOtp) setOtpCode(res.devOtp);
+      toast('success', `Yeni 6 rəqəmli qeydiyyat OTP kodu göndərildi (${res.targetEmail})`);
+    } catch (error) {
+      toast('error', extractAccountsError(error, 'OTP yenidən göndərilmədi'));
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -155,14 +224,18 @@ export const Login: React.FC = () => {
           <h1 className="text-[28px] leading-[34px] font-normal tracking-tight text-white">
             {view === 'mfa'
               ? '2FA Doğrulama'
-              : view === 'forgot' || view === 'reset'
-                ? 'Şifrənin Bərpası'
-                : 'Xoş gəldiniz!'}
+              : view === 'verify-otp'
+                ? 'Hesabın OTP Təsdiqi'
+                : view === 'forgot' || view === 'reset'
+                  ? 'Şifrənin Bərpası'
+                  : 'Xoş gəldiniz!'}
           </h1>
           <p className="text-sm text-[#B5B5B5] mt-1.5">
             {view === 'mfa'
               ? 'Authenticator tətbiqindəki 6 rəqəmli kodu və ya ehtiyat kodu daxil edin'
-              : 'Vahid U-Yol Hesab Sistemi (accounts.uyol.app) · Admin Panel'}
+              : view === 'verify-otp'
+                ? 'Əsas e-poçt (primaryEmail) ünvanına göndərilən 6 rəqəmli OTP kodu ilə hesabınızı aktivləşdirin'
+                : 'Vahid U-Yol Hesab Sistemi (accounts.uyol.app) · Admin Panel'}
           </p>
         </div>
 
@@ -204,7 +277,30 @@ export const Login: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex justify-end">
+              {pendingOtpPrompt && (
+                <div className="p-3 rounded-[10px] bg-amber-500/10 border border-amber-500/30 text-xs space-y-2">
+                  <p className="text-amber-700 dark:text-amber-300 font-medium">{pendingOtpPrompt}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    className="w-full"
+                    onClick={() => setView('verify-otp')}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+                    6 rəqəmli OTP ilə aktivləşdir
+                  </Button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setView('verify-otp')}
+                  className="text-xs font-medium text-[#666666] hover:text-[#333333] dark:text-[#B5B5B5] dark:hover:text-[#DDF32C]"
+                >
+                  Yeni hesabın OTP təsdiqi
+                </button>
                 <button
                   type="button"
                   onClick={() => setView('forgot')}
@@ -258,6 +354,9 @@ export const Login: React.FC = () => {
 
           {view === 'forgot' && (
             <form onSubmit={handleForgotSubmit} className="space-y-4">
+              <p className="text-xs text-[#666666] dark:text-[#B5B5B5] leading-relaxed">
+                Hesabın <strong>əsas e-poçt (`primaryEmail`)</strong> ünvanına 6 rəqəmli şifrə bərpa OTP kodu göndəriləcək.
+              </p>
               <Input
                 label="E-poçt, istifadəçi adı və ya telefon"
                 placeholder="admin@uyol.app"
@@ -272,7 +371,7 @@ export const Login: React.FC = () => {
                 </Button>
                 <Button type="submit" variant="primary" className="flex-1" isLoading={isSubmitting}>
                   <KeyRound className="h-4 w-4 mr-1" />
-                  Kod Göndər
+                  OTP Göndər
                 </Button>
               </div>
               <button
@@ -280,7 +379,7 @@ export const Login: React.FC = () => {
                 onClick={() => setView('reset')}
                 className="w-full text-center text-xs text-[#666666] hover:underline"
               >
-                Artıq sıfırlama kodunuz var? Şifrəni yeniləyin
+                Artıq 6 rəqəmli OTP kodunuz var? Şifrəni yeniləyin
               </button>
             </form>
           )}
@@ -288,10 +387,17 @@ export const Login: React.FC = () => {
           {view === 'reset' && (
             <form onSubmit={handleResetSubmit} className="space-y-4">
               <Input
-                label="Sıfırlama kodu / tokeni"
-                placeholder="accounts.uyol.app sıfırlama kodu"
-                value={resetToken}
-                onChange={(e) => setResetToken(e.target.value)}
+                label="Əsas e-poçt (primaryEmail — istəyə bağlı)"
+                type="email"
+                placeholder="primary@uyol.app"
+                value={resetEmail}
+                onChange={(e) => setResetEmail(e.target.value)}
+              />
+              <Input
+                label="6 rəqəmli OTP kodu"
+                placeholder="654321"
+                value={resetOtp}
+                onChange={(e) => setResetOtp(e.target.value)}
                 required
               />
               <Input
@@ -311,6 +417,48 @@ export const Login: React.FC = () => {
                   Şifrəni Yenilə
                 </Button>
               </div>
+            </form>
+          )}
+
+          {view === 'verify-otp' && (
+            <form onSubmit={handleVerifyRegistrationOtp} className="space-y-4">
+              <div className="p-3 rounded-[10px] bg-[#F2F2F7] dark:bg-[#1E1E1E] text-xs text-[#3A3A3A] dark:text-[#CCCCCC] leading-relaxed">
+                <code>UYOL_ADMIN</code>, <code>ERP_ADMIN</code>, <code>ERP_BUSINESS_ADMIN</code> və <code>ERP_USER</code> hesabları yaradıldıqdan sonra əsas e-poçta göndərilən 6 rəqəmli OTP ilə aktivləşdirilir.
+              </div>
+              <Input
+                label="Əsas e-poçt (primaryEmail) *"
+                type="email"
+                placeholder="primary@uyol.app"
+                value={otpEmail}
+                onChange={(e) => setOtpEmail(e.target.value)}
+                required
+              />
+              <Input
+                label="6 rəqəmli Qeydiyyat OTP kodu *"
+                placeholder="482910"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value)}
+                required
+              />
+              <div className="flex gap-2">
+                <Button type="button" variant="secondary" className="flex-1" onClick={() => setView('login')}>
+                  <ArrowLeft className="h-4 w-4 mr-1" />
+                  Girişə qayıt
+                </Button>
+                <Button type="submit" variant="primary" className="flex-1" isLoading={isSubmitting}>
+                  <CheckCircle2 className="h-4 w-4 mr-1" />
+                  Aktivləşdir
+                </Button>
+              </div>
+              <button
+                type="button"
+                disabled={resendingOtp}
+                onClick={handleResendRegistrationOtp}
+                className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#666666] hover:text-[#333333] dark:text-[#B5B5B5] dark:hover:text-[#DDF32C]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${resendingOtp ? 'animate-spin' : ''}`} />
+                OTP kodunu yenidən göndər
+              </button>
             </form>
           )}
         </Card>

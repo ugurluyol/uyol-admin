@@ -66,6 +66,8 @@ export const AccountsHub: React.FC = () => {
 
   // Central Accounts Data
   const [includeDeleted, setIncludeDeleted] = useState(false);
+  const [createdByFilter, setCreatedByFilter] = useState('');
+  const [createdByTypeFilter, setCreatedByTypeFilter] = useState('');
   const [accounts, setAccounts] = useState<CentralAccount[]>([]);
   const [totalAccounts, setTotalAccounts] = useState(0);
   const [roles, setRoles] = useState<CentralRoleDefinition[]>([]);
@@ -90,7 +92,12 @@ export const AccountsHub: React.FC = () => {
     setLoading(true);
     try {
       const [accRes, rolesRes, logsRes, scRes, whRes] = await Promise.allSettled([
-        accountsApi.listAccounts({ limit: 200, includeDeleted }),
+        accountsApi.listAccounts({
+          limit: 200,
+          includeDeleted,
+          createdBy: createdByFilter.trim() || undefined,
+          createdByType: createdByTypeFilter || undefined,
+        }),
         accountsApi.listRoles(true),
         accountsApi.listAuditLogs({ limit: 150 }),
         isSuperAdmin ? accountsApi.listServiceClients() : Promise.resolve([]),
@@ -115,7 +122,15 @@ export const AccountsHub: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [includeDeleted, isSuperAdmin, health?.serviceKeyConfigured, disconnectAccountsSession, toast]);
+  }, [
+    includeDeleted,
+    createdByFilter,
+    createdByTypeFilter,
+    isSuperAdmin,
+    health?.serviceKeyConfigured,
+    disconnectAccountsSession,
+    toast,
+  ]);
 
   useEffect(() => {
     void loadHealth();
@@ -402,6 +417,10 @@ export const AccountsHub: React.FC = () => {
                   roles={roles}
                   includeDeleted={includeDeleted}
                   onToggleIncludeDeleted={setIncludeDeleted}
+                  createdByFilter={createdByFilter}
+                  onChangeCreatedByFilter={setCreatedByFilter}
+                  createdByTypeFilter={createdByTypeFilter}
+                  onChangeCreatedByTypeFilter={setCreatedByTypeFilter}
                   onRefresh={loadAll}
                 />
               )}

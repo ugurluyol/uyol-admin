@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   KeyRound,
   LogOut,
+  MailCheck,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Sparkles,
@@ -18,7 +21,11 @@ import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
 import { accountsApi, extractAccountsError } from '../../api/accounts.api';
-import type { CentralAccount, CentralRoleDefinition } from '../../types/accounts';
+import {
+  CENTRAL_CREATOR_TYPES,
+  type CentralAccount,
+  type CentralRoleDefinition,
+} from '../../types/accounts';
 
 interface ErpUsersTabProps {
   erpAccounts: CentralAccount[];
@@ -50,17 +57,23 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
+  const [creatorTypeFilter, setCreatorTypeFilter] = useState('ALL');
   const [showCreate, setShowCreate] = useState(false);
 
   // Create ERP user form
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
+  const [primaryEmail, setPrimaryEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [roleCode, setRoleCode] = useState('ERP_BUSINESS_ADMIN');
   const [tenantId, setTenantId] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // Registration OTP Activation card
+  const [otpPanel, setOtpPanel] = useState<{ email: string; code: string; label: string } | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
 
   // Role edit card
   const [roleTarget, setRoleTarget] = useState<CentralAccount | null>(null);
@@ -75,15 +88,20 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
     const q = search.trim().toLowerCase();
     return erpAccounts.filter((a) => {
       if (roleFilter !== 'ALL' && !a.roles.some((r) => r.role === roleFilter)) return false;
+      if (creatorTypeFilter !== 'ALL' && (a.createdBy?.type || a.createdByType || '') !== creatorTypeFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         (a.fullName || '').toLowerCase().includes(q) ||
         (a.email || '').toLowerCase().includes(q) ||
+        (a.primaryEmail || '').toLowerCase().includes(q) ||
+        (a.createdByEmail || '').toLowerCase().includes(q) ||
         String(a.metadata?.companyName || '').toLowerCase().includes(q) ||
         a.roles.some((r) => (r.tenantId || '').toLowerCase().includes(q))
       );
     });
-  }, [erpAccounts, search, roleFilter]);
+  }, [erpAccounts, search, roleFilter, creatorTypeFilter]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,10 +109,13 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
       toast('error', 'E-poçt və minimum 8 simvollu güclü şifrə mütləqdir');
       return;
     }
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPrimary = (primaryEmail.trim() || cleanEmail).toLowerCase();
     setCreating(true);
     try {
-      await accountsApi.createAccount({
-        email: email.trim().toLowerCase(),
+      const created = await accountsApi.createAccount({
+        email: cleanEmail,
+        primaryEmail: cleanPrimary,
         phoneNumber: phone.trim() || undefined,
         password,
         firstName: firstName.trim(),
@@ -109,11 +130,25 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
           },
         ],
       });
-      toast('success', 'ERP istifadəçisi accounts.uyol.app sistemində yaradıldı');
+      if (created.verificationRequired) {
+        const target = created.targetEmail || cleanPrimary;
+        toast(
+          'info',
+          `ERP hesabı yaradıldı! Aktivləşdirmək üçün ${target} ünvanına göndərilən 6 rəqəmli OTP təsdiqlənməlidir.`,
+        );
+        setOtpPanel({
+          email: target,
+          code: created.devOtp || '',
+          label: created.fullName || cleanEmail,
+        });
+      } else {
+        toast('success', 'ERP istifadəçisi accounts.uyol.app sistemində yaradıldı');
+      }
       setShowCreate(false);
       setFirstName('');
       setLastName('');
       setEmail('');
+      setPrimaryEmail('');
       setPhone('');
       setPassword('');
       setTenantId('');
@@ -122,6 +157,36 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
       toast('error', extractAccountsError(err));
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpPanel || !otpPanel.code.trim()) return;
+    setOtpBusy(true);
+    try {
+      await accountsApi.verifyRegistrationOtp(otpPanel.email.trim().toLowerCase(), otpPanel.code.trim());
+      toast('success', `OTP təsdiqləndi — ${otpPanel.label} aktivləşdirildi!`);
+      setOtpPanel(null);
+      await onRefresh();
+    } catch (err) {
+      toast('error', extractAccountsError(err, 'OTP kodu yanlışdır'));
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpPanel) return;
+    setOtpBusy(true);
+    try {
+      const res = await accountsApi.resendRegistrationOtp(otpPanel.email.trim().toLowerCase());
+      if (res.devOtp) setOtpPanel((p) => (p ? { ...p, code: res.devOtp || '' } : p));
+      toast('success', `Yeni 6 rəqəmli OTP göndərildi (${res.targetEmail})`);
+    } catch (err) {
+      toast('error', extractAccountsError(err));
+    } finally {
+      setOtpBusy(false);
     }
   };
 
@@ -153,6 +218,19 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
                 </option>
               ))}
             </select>
+
+            <select
+              value={creatorTypeFilter}
+              onChange={(e) => setCreatorTypeFilter(e.target.value)}
+              className="h-10 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-sm"
+            >
+              <option value="ALL">Yaradan: Hamısı</option>
+              {CENTRAL_CREATOR_TYPES.map((ct) => (
+                <option key={ct.value} value={ct.value}>
+                  {ct.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <Button size="sm" variant="primary" onClick={() => setShowCreate((v) => !v)}>
@@ -169,6 +247,13 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
             <Input label="Ad *" value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
             <Input label="Soyad" value={lastName} onChange={(e) => setLastName(e.target.value)} />
             <Input label="E-poçt *" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <Input
+              label="Əsas E-poçt (primaryEmail — OTP)"
+              type="email"
+              placeholder="Boşsa e-poçt götürülür"
+              value={primaryEmail}
+              onChange={(e) => setPrimaryEmail(e.target.value)}
+            />
             <Input label="Telefon" value={phone} onChange={(e) => setPhone(e.target.value)} />
             <div>
               <label className="block text-xs font-medium mb-1.5">ERP Rolu</label>
@@ -215,6 +300,43 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
           </form>
         )}
       </Card>
+
+      {otpPanel && (
+        <Card className="p-5 border-2 border-[#DDF32C] bg-[#1E1E1E] text-white space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-semibold text-[#DDF32C] flex items-center gap-2">
+                <MailCheck className="h-4 w-4" />
+                Qeydiyyat OTP Aktivləşdirməsi — {otpPanel.label}
+              </h4>
+              <p className="text-xs text-[#CCCCCC] mt-0.5">
+                6 rəqəmli OTP kodu <strong>{otpPanel.email}</strong> ünvanına göndərilib.
+              </p>
+            </div>
+            <button type="button" onClick={() => setOtpPanel(null)}>
+              <X className="h-4 w-4 text-[#CCCCCC]" />
+            </button>
+          </div>
+          <form onSubmit={handleVerifyOtp} className="flex flex-col sm:flex-row gap-2 items-end">
+            <input
+              type="text"
+              placeholder="6 rəqəmli OTP"
+              value={otpPanel.code}
+              onChange={(e) => setOtpPanel({ ...otpPanel, code: e.target.value })}
+              className="h-9 px-3 w-full sm:w-44 rounded-[10px] bg-[#2C2C2C] border border-[#444444] text-xs font-mono text-white"
+              required
+            />
+            <Button type="button" size="sm" variant="secondary" isLoading={otpBusy} onClick={handleResendOtp}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1" />
+              Yenidən Göndər
+            </Button>
+            <Button type="submit" size="sm" variant="primary" isLoading={otpBusy}>
+              <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+              OTP Təsdiqlə
+            </Button>
+          </form>
+        </Card>
+      )}
 
       {roleTarget && (
         <Card className="p-5 border-2 border-[#DDF32C] space-y-3">
@@ -344,16 +466,30 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
               <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
                 <th className="py-2 pr-4">İstifadəçi</th>
                 <th className="py-2 pr-4">ERP Rolları & Tenant</th>
+                <th className="py-2 pr-4">Yaradan</th>
                 <th className="py-2 pr-4">Status</th>
                 <th className="py-2 text-right">Əməliyyatlar</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
-              {filtered.map((acc) => (
+              {filtered.map((acc) => {
+                const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
+                const creatorText =
+                  acc.createdBy?.email ||
+                  acc.createdByEmail ||
+                  (acc.createdByType === 'SELF'
+                    ? 'Özü qeydiyyat'
+                    : acc.createdByType === 'SYSTEM'
+                      ? 'Sistem'
+                      : '—');
+                return (
                 <tr key={acc.uid} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
                   <td className="py-3 pr-4">
                     <p className="font-semibold">{acc.fullName || acc.username || '—'}</p>
                     <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">{acc.email || acc.phoneNumber}</p>
+                    {acc.primaryEmail && acc.primaryEmail !== acc.email && (
+                      <p className="text-[11px] text-[#737373]">Əsas: {acc.primaryEmail}</p>
+                    )}
                   </td>
                   <td className="py-3 pr-4">
                     <div className="flex flex-wrap gap-1">
@@ -367,13 +503,32 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
                         ))}
                     </div>
                   </td>
+                  <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
+                    {creatorText}
+                  </td>
                   <td className="py-3 pr-4">
-                    <Badge variant={acc.isActive ? 'success' : 'danger'}>
-                      {acc.isActive ? 'Aktiv' : 'Dayandırılıb'}
+                    <Badge variant={acc.isActive ? 'success' : pendingOtp ? 'warning' : 'danger'}>
+                      {acc.isActive ? 'Aktiv' : pendingOtp ? 'OTP gözləyir' : 'Dayandırılıb'}
                     </Badge>
                   </td>
                   <td className="py-3 text-right">
                     <div className="inline-flex items-center gap-1">
+                      {pendingOtp && (acc.primaryEmail || acc.email) && (
+                        <button
+                          type="button"
+                          title="Qeydiyyat OTP-sini təsdiqlə / yenidən göndər"
+                          onClick={() =>
+                            setOtpPanel({
+                              email: acc.primaryEmail || acc.email || '',
+                              code: '',
+                              label: acc.fullName || acc.email || '',
+                            })
+                          }
+                          className="p-1.5 rounded-[8px] border border-[#DDF32C] bg-[#DDF32C]/20 hover:bg-[#DDF32C] hover:text-[#1E1E1E]"
+                        >
+                          <MailCheck className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         title="Rolları idarə et"
@@ -448,10 +603,11 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-sm text-[#737373]">
+                  <td colSpan={5} className="py-8 text-center text-sm text-[#737373]">
                     ERP hesabı tapılmadı.
                   </td>
                 </tr>

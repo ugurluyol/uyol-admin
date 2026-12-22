@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 
 export const Settings: React.FC = () => {
-  const { user, accountsConnected, refreshProfile } = useAuth();
+  const { user, accountsUser, accountsConnected, refreshProfile, refreshAccountsProfile } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { toast } = useToast();
 
@@ -35,13 +35,23 @@ export const Settings: React.FC = () => {
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [primaryEmail, setPrimaryEmail] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   useEffect(() => {
     setFirstName(user?.firstName || '');
     setLastName(user?.lastName || '');
+    setPrimaryEmail(accountsUser?.primaryEmail || accountsUser?.email || user?.email || '');
     setPhotoError(false);
-  }, [user?.firstName, user?.lastName, user?.profilePictureUrl, user?.profilePicture]);
+  }, [
+    user?.firstName,
+    user?.lastName,
+    user?.email,
+    user?.profilePictureUrl,
+    user?.profilePicture,
+    accountsUser?.primaryEmail,
+    accountsUser?.email,
+  ]);
 
   const avatarSrc = !photoError
     ? user?.profilePictureUrl || user?.profilePicture || null
@@ -113,12 +123,16 @@ export const Settings: React.FC = () => {
           accountsApi.updateMe({
             firstName: firstName.trim(),
             lastName: lastName.trim(),
+            primaryEmail: primaryEmail.trim().toLowerCase() || undefined,
           }),
         );
       }
       await Promise.allSettled(tasks);
       await refreshProfile();
-      toast('success', 'Profil məlumatları yeniləndi (accounts.uyol.app sinxronlaşdırıldı)');
+      if (accountsConnected) {
+        await refreshAccountsProfile();
+      }
+      toast('success', 'Profil məlumatları və əsas e-poçt yeniləndi (accounts.uyol.app sinxronlaşdırıldı)');
     } catch (err: any) {
       toast(
         'error',
@@ -234,25 +248,38 @@ export const Settings: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Editable Name Form */}
+                {/* Editable Name & Primary Email Form */}
                 <form
                   onSubmit={handleSaveName}
                   className="pt-4 border-t border-slate-100 dark:border-slate-850 space-y-3"
                 >
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Ad və Soyad (istəyə bağlı)
+                    Ad, Soyad və Əsas E-poçt (`primaryEmail`)
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Input
+                      label="Ad"
                       placeholder="Ad"
                       value={firstName}
                       onChange={(e) => setFirstName(e.target.value)}
                     />
                     <Input
+                      label="Soyad"
                       placeholder="Soyad"
                       value={lastName}
                       onChange={(e) => setLastName(e.target.value)}
                     />
+                    {accountsConnected && (
+                      <div className="sm:col-span-2">
+                        <Input
+                          label="Əsas E-poçt (primaryEmail — OTP və şifrə bərpası üçün)"
+                          type="email"
+                          placeholder="primary@uyol.app"
+                          value={primaryEmail}
+                          onChange={(e) => setPrimaryEmail(e.target.value)}
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className="flex justify-end">
                     <Button type="submit" size="sm" isLoading={isSavingProfile}>
