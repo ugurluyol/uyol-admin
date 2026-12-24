@@ -249,17 +249,17 @@ class ErpProxySecurityTests(unittest.TestCase):
     def test_valid_erp_proxy_url_including_dynamic_services(self):
         from app.tasks_router import build_erp_upstream_url
 
-        url = build_erp_upstream_url("admin", "api/v1/auth/accounts/owner", base_url="https://erp.uyol.app")
-        self.assertEqual(url, "https://erp.uyol.app/svc/admin/api/v1/auth/accounts/owner")
+        url = build_erp_upstream_url("admin", "api/v1/auth/accounts/owner", base_url="https://logistics.uyol.app")
+        self.assertEqual(url, "https://logistics.uyol.app/svc/admin/api/v1/auth/accounts/owner")
 
-        url2 = build_erp_upstream_url("email", "/api/v1/email/domains", base_url="https://erp.uyol.app/")
-        self.assertEqual(url2, "https://erp.uyol.app/svc/email/api/v1/email/domains")
+        url2 = build_erp_upstream_url("email", "/api/v1/email/domains", base_url="https://logistics.uyol.app/")
+        self.assertEqual(url2, "https://logistics.uyol.app/svc/email/api/v1/email/domains")
 
-        url3 = build_erp_upstream_url("maru", "health", base_url="https://erp.uyol.app")
-        self.assertEqual(url3, "https://erp.uyol.app/svc/maru/health")
+        url3 = build_erp_upstream_url("maru", "health", base_url="https://logistics.uyol.app")
+        self.assertEqual(url3, "https://logistics.uyol.app/svc/maru/health")
 
-        url4 = build_erp_upstream_url("webpage", "api/v1/sites", base_url="https://erp.uyol.app")
-        self.assertEqual(url4, "https://erp.uyol.app/svc/webpage/api/v1/sites")
+        url4 = build_erp_upstream_url("webpage", "api/v1/sites", base_url="https://logistics.uyol.app")
+        self.assertEqual(url4, "https://logistics.uyol.app/svc/webpage/api/v1/sites")
 
     def test_blocks_invalid_service_ids_and_traversal(self):
         from fastapi import HTTPException

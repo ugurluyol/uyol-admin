@@ -429,7 +429,7 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
               ERP Mikroservislərin Canlı Vəziyyəti
             </h3>
             <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-              Ayrı ERP serveri ({health?.erpBaseUrl || 'https://erp.uyol.app'}) üzərindəki {serviceCatalog.length} dinamik servisin statusu
+              Ayrı ERP serveri ({health?.erpBaseUrl || 'https://logistics.uyol.app'}) üzərindəki {serviceCatalog.length} dinamik servisin statusu
               {catalogResult?.source === 'live' ? ' · Canlı kataloq' : catalogResult?.source === 'cache' ? ' · Keş (5 dəq)' : ' · Ehtiyat kataloq'}
             </p>
           </div>

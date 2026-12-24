@@ -21,7 +21,7 @@ import {
 
 export const ERP_CATALOG_URL: string =
   (import.meta.env.VITE_ERP_CATALOG_URL as string | undefined)?.trim() ||
-  'https://erp.uyol.app/svc/admin/api/v1/platform/services';
+  'https://logistics.uyol.app/svc/admin/api/v1/platform/services';
 
 const ERP_CATALOG_CACHE_KEY = 'uyol_erp_services_catalog_v1';
 const ERP_CATALOG_TTL_MS = 5 * 60 * 1000; // 5 minutes

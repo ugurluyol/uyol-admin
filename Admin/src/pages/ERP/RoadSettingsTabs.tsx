@@ -98,7 +98,7 @@ export const RoadTariffsTab: React.FC<RoadSettingsProps> = ({ state, mutate }) =
   );
 };
 
-/* 2. VALYUTALAR VE MEZENNE (Merged: Road Rates + Live erp.uyol.app Currencies) */
+/* 2. VALYUTALAR VE MEZENNE (Merged: Road Rates + Live logistics.uyol.app Currencies) */
 export const RoadCurrenciesTab: React.FC<RoadSettingsProps & { liveCurrencies: ErpCurrencyItem[] }> = ({
   state,
   mutate,
@@ -181,7 +181,7 @@ export const RoadCurrenciesTab: React.FC<RoadSettingsProps & { liveCurrencies: E
       {liveCurrencies.length > 0 && (
         <Card className="p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold">Canlı `erp.uyol.app` Hesabat Valyutaları</h4>
+            <h4 className="text-sm font-semibold">Canlı `logistics.uyol.app` Hesabat Valyutaları</h4>
             <Badge variant="brand">{liveCurrencies.length} valyuta</Badge>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">

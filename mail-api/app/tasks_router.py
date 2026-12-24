@@ -52,7 +52,7 @@ from .whatsapp_parser import (
 
 logger = logging.getLogger("uyol-tasks-router")
 
-ERP_BASE_URL = os.getenv("ERP_BASE_URL", "https://erp.uyol.app").rstrip("/")
+ERP_BASE_URL = os.getenv("ERP_BASE_URL", "https://logistics.uyol.app").rstrip("/")
 ERP_CATALOG_URL = os.getenv("ERP_CATALOG_URL", f"{ERP_BASE_URL}/svc/admin/api/v1/platform/services").strip()
 ERP_SERVICE_ID_RE = re.compile(r"^[a-z0-9_-]{2,40}$")
 FALLBACK_ERP_SERVICES = (
@@ -1807,7 +1807,7 @@ def create_tasks_router(get_current_admin_dep) -> APIRouter:
         return {"ok": True, "employeeId": employee_id, "isAssigned": False}
 
     # -----------------------------------------------------------------------
-    # 9. Cross-Server ERP Proxy (admin.uyol.app -> erp.uyol.app, SuperAdmin only)
+    # 9. Cross-Server ERP Proxy (admin.uyol.app -> logistics.uyol.app, SuperAdmin only)
     # -----------------------------------------------------------------------
 
     @router.get("/tasks-api/erp-proxy/_health")

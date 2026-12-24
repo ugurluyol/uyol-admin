@@ -175,7 +175,7 @@ const SECTIONS: {
     key: 'currencies',
     path: '/erp/currencies',
     title: 'Valyutalar və Məzənnə',
-    description: 'Platforma billing məzənnələri (1 vahid = AZN) və canlı erp.uyol.app hesabat valyutaları.',
+    description: 'Platforma billing məzənnələri (1 vahid = AZN) və canlı logistics.uyol.app hesabat valyutaları.',
     icon: Coins,
     group: 'settings',
   },
@@ -215,7 +215,7 @@ const SECTIONS: {
     key: 'audit',
     path: '/erp/audit',
     title: 'Audit və Dəstək',
-    description: 'Platforma billing auditi, accounts.uyol.app ERP hesab logları və erp.uyol.app silinməz mikroservis jurnalı.',
+    description: 'Platforma billing auditi, accounts.uyol.app ERP hesab logları və logistics.uyol.app silinməz mikroservis jurnalı.',
     icon: Activity,
     group: 'settings',
   },
@@ -378,12 +378,12 @@ export const ErpWorkspace: React.FC = () => {
             UYOL Logistics · ERP Platforma Admini (Super Admin)
             <span className="text-[#737373]">•</span>
             <a
-              href={health?.erpBaseUrl || 'https://erp.uyol.app'}
+              href={health?.erpBaseUrl || 'https://logistics.uyol.app'}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-[#CCCCCC] hover:text-white normal-case"
             >
-              {health?.erpBaseUrl || 'https://erp.uyol.app'}
+              {health?.erpBaseUrl || 'https://logistics.uyol.app'}
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>

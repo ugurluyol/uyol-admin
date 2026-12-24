@@ -43,7 +43,7 @@ export type BusinessServiceLicenseMap = Record<string, BusinessServiceLicense>;
 export const ERP_SERVICE_ID_REGEX = /^[a-z0-9_-]{2,40}$/;
 
 /**
- * Fallback 12-service catalog used ONLY when erp.uyol.app is temporarily unreachable
+ * Fallback 12-service catalog used ONLY when logistics.uyol.app is temporarily unreachable
  * and no previously cached catalog exists in memory or localStorage.
  */
 export const FALLBACK_ERP_SERVICES: ErpPlatformService[] = [
