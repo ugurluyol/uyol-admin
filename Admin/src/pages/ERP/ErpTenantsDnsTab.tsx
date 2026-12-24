@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   CalendarClock,
   Check,
@@ -27,9 +28,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { accountsApi, extractAccountsError, formatDeliveryFeedback } from '../../api/accounts.api';
 import { headlessMailApi } from '../../api/headlessMail.api';
-import {
-  ERP_SERVICES_CATALOG,
-  type BusinessServiceLicenseMap,
+import type {
+  BusinessServiceLicenseMap,
+  ErpPlatformService,
+  ErpServiceCatalogResult,
 } from '../../types/erp';
 import {
   DEFAULT_BUSINESS_SERVICES,
@@ -42,11 +44,16 @@ import {
   formatAzShortDate,
   getServiceLicenseStatus,
   getServiceShortName,
+  mergeCatalogWithLegacyLicenses,
 } from '../../utils/businessServices';
 import type { CentralAccount, CentralDeliveryResult } from '../../types/accounts';
 
 interface ErpTenantsDnsTabProps {
   erpAccounts: CentralAccount[];
+  serviceCatalog: ErpPlatformService[];
+  catalogResult: ErpServiceCatalogResult | null;
+  syncingCatalog: boolean;
+  onSyncCatalog: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -98,6 +105,10 @@ const formatDate = (iso?: string | null) => {
 
 export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   erpAccounts,
+  serviceCatalog,
+  catalogResult,
+  syncingCatalog,
+  onSyncCatalog,
   onRefresh,
 }) => {
   const { user } = useAuth();
@@ -213,7 +224,13 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
         const now = new Date();
         const initialLicenses: BusinessServiceLicenseMap = {};
         for (const svcId of selectedServices) {
-          initialLicenses[svcId] = buildOneMonthLicense(svcId, user?.email, now);
+          const svcDef = serviceCatalog.find((s) => s.id === svcId);
+          initialLicenses[svcId] = buildOneMonthLicense(
+            svcId,
+            user?.email,
+            now,
+            svcDef?.defaultDurationMonths || 1,
+          );
         }
         const businessMeta = buildBusinessServiceMetadata(
           {
@@ -224,6 +241,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           initialLicenses,
           user?.email,
           now,
+          serviceCatalog,
         );
 
         const acc = await accountsApi.createAccount({
@@ -429,46 +447,51 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
     );
   };
 
-  const toggleDraftService = (svcId: string) => {
+  const toggleDraftService = (svc: ErpPlatformService) => {
     const now = new Date();
     setDraftLicenses((prev) => {
-      const current = prev[svcId];
+      const current = prev[svc.id];
       const status = getServiceLicenseStatus(current, now);
       if (status.state === 'active' || status.state === 'expiring_soon') {
         return {
           ...prev,
-          [svcId]: {
+          [svc.id]: {
             ...current,
-            serviceId: svcId,
+            serviceId: svc.id,
             enabled: false,
           },
         };
       }
       return {
         ...prev,
-        [svcId]: buildOneMonthLicense(svcId, user?.email, now),
+        [svc.id]: buildOneMonthLicense(svc.id, user?.email, now, svc.defaultDurationMonths || 1),
       };
     });
   };
 
-  const extendDraftService = (svcId: string) => {
+  const extendDraftService = (svc: ErpPlatformService) => {
     const now = new Date();
     setDraftLicenses((prev) => ({
       ...prev,
-      [svcId]: extendLicenseOneMonth(prev[svcId], svcId, user?.email, now),
+      [svc.id]: extendLicenseOneMonth(prev[svc.id], svc.id, user?.email, now, svc.defaultDurationMonths || 1),
     }));
   };
 
+  const mergedEditorServices = useMemo(
+    () => mergeCatalogWithLegacyLicenses(serviceCatalog, draftLicenses),
+    [serviceCatalog, draftLicenses],
+  );
+
   const grantAllOneMonth = () => {
     const now = new Date();
-    const next: BusinessServiceLicenseMap = {};
-    for (const svc of ERP_SERVICES_CATALOG) {
-      const cur = draftLicenses[svc.id];
+    const next: BusinessServiceLicenseMap = { ...draftLicenses };
+    for (const svc of mergedEditorServices) {
+      const cur = next[svc.id];
       const st = getServiceLicenseStatus(cur, now);
       next[svc.id] =
         st.state === 'active' || st.state === 'expiring_soon'
           ? cur
-          : buildOneMonthLicense(svc.id, user?.email, now);
+          : buildOneMonthLicense(svc.id, user?.email, now, svc.defaultDurationMonths || 1);
     }
     setDraftLicenses(next);
   };
@@ -477,10 +500,10 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
     const now = new Date();
     setDraftLicenses((prev) => {
       const next: BusinessServiceLicenseMap = { ...prev };
-      for (const svc of ERP_SERVICES_CATALOG) {
+      for (const svc of mergedEditorServices) {
         const cur = next[svc.id];
         if (cur?.enabled) {
-          next[svc.id] = extendLicenseOneMonth(cur, svc.id, user?.email, now);
+          next[svc.id] = extendLicenseOneMonth(cur, svc.id, user?.email, now, svc.defaultDurationMonths || 1);
         }
       }
       return next;
@@ -490,7 +513,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   const revokeAllDraftServices = () => {
     setDraftLicenses((prev) => {
       const next: BusinessServiceLicenseMap = {};
-      for (const svc of ERP_SERVICES_CATALOG) {
+      for (const svc of mergedEditorServices) {
         if (prev[svc.id]) {
           next[svc.id] = { ...prev[svc.id], enabled: false };
         }
@@ -509,6 +532,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
         draftLicenses,
         user?.email,
         now,
+        mergedEditorServices,
       );
       await accountsApi.updateAccount(serviceTarget.uid, { metadata: updatedMeta });
 
@@ -526,7 +550,13 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           const results = await Promise.allSettled(
             siblings.map((sib) =>
               accountsApi.updateAccount(sib.uid, {
-                metadata: buildBusinessServiceMetadata(sib.metadata, draftLicenses, user?.email, now),
+                metadata: buildBusinessServiceMetadata(
+                  sib.metadata,
+                  draftLicenses,
+                  user?.email,
+                  now,
+                  mergedEditorServices,
+                ),
               }),
             ),
           );
@@ -534,7 +564,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
         }
       }
 
-      const activeCnt = computeActiveAllowedServices(draftLicenses, now).length;
+      const activeCnt = computeActiveAllowedServices(draftLicenses, now, mergedEditorServices).length;
       toast(
         'success',
         syncedCount > 0
@@ -678,23 +708,36 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                   <div>
                     <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-1.5">
                       <Layers className="h-3.5 w-3.5" />
-                      Giriş İcazəsi Veriləcək Servislər (Avtomatik 1 Aylıq İcazə)
+                      Giriş İcazəsi Veriləcək Servislər (Dinamik Kataloq · Avtomatik 1 Aylıq)
                     </p>
                     <p className="text-[11px] text-[#737373]">
-                      Seçilmiş <strong>{selectedServices.length} / {ERP_SERVICES_CATALOG.length}</strong> servisə bu gündən etibarən <strong>1 aylıq</strong> (bitmə: <strong>{formatAzShortDate(addOneMonth().toISOString())}</strong>) giriş icazəsi veriləcək.
+                      Seçilmiş <strong>{selectedServices.length} / {serviceCatalog.length}</strong> servisə bu gündən etibarən <strong>1 aylıq</strong> (bitmə: <strong>{formatAzShortDate(addOneMonth().toISOString())}</strong>) giriş icazəsi veriləcək.
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setSelectedServices(ERP_SERVICES_CATALOG.map((s) => s.id))}
+                      disabled={syncingCatalog}
+                      onClick={onSyncCatalog}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] hover:border-[#DDF32C]"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${syncingCatalog ? 'animate-spin' : ''}`} />
+                      Servisləri Yenilə (Sync)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedServices(serviceCatalog.map((s) => s.id))}
                       className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#DDF32C] text-[#1E1E1E]"
                     >
                       Hamısını seç
                     </button>
                     <button
                       type="button"
-                      onClick={() => setSelectedServices(DEFAULT_BUSINESS_SERVICES)}
+                      onClick={() =>
+                        setSelectedServices(
+                          DEFAULT_BUSINESS_SERVICES.filter((id) => serviceCatalog.some((s) => s.id === id)),
+                        )
+                      }
                       className="px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#333333] dark:text-[#CCCCCC]"
                     >
                       Standart
@@ -708,30 +751,54 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                  {ERP_SERVICES_CATALOG.map((svc) => {
+
+                {catalogResult?.error && (
+                  <div className="p-2.5 rounded-[8px] bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{catalogResult.error}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                  {serviceCatalog.map((svc) => {
                     const checked = selectedServices.includes(svc.id);
                     return (
                       <button
                         key={svc.id}
                         type="button"
                         onClick={() => toggleCreateService(svc.id)}
-                        className={`p-2.5 rounded-[10px] border text-left transition-colors flex items-center justify-between gap-2 ${
+                        className={`p-3 rounded-[10px] border text-left transition-colors flex flex-col justify-between gap-1.5 ${
                           checked
                             ? 'bg-[#DDF32C] border-[#1E1E1E] text-[#1E1E1E]'
                             : 'bg-[#FCFCFC] dark:bg-[#1E1E1E] border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC] hover:border-[#999999]'
                         }`}
                       >
-                        <span className="text-xs font-medium leading-tight">{svc.label}</span>
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                            checked
-                              ? 'bg-[#1E1E1E] text-[#DDF32C]'
-                              : 'bg-[#F2F2F7] dark:bg-[#2C2C2C] text-[#737373]'
-                          }`}
-                        >
-                          {checked ? '1 ay' : '—'}
-                        </span>
+                        <div className="flex items-start justify-between gap-2 w-full">
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold leading-snug">{svc.name}</p>
+                            <p className={`text-[10px] font-mono mt-0.5 ${checked ? 'text-[#1E1E1E]/75' : 'text-[#737373]'}`}>
+                              {svc.code} · {svc.category}
+                            </p>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                              checked
+                                ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                                : 'bg-[#F2F2F7] dark:bg-[#2C2C2C] text-[#737373]'
+                            }`}
+                          >
+                            {checked ? `${svc.defaultDurationMonths} ay` : '—'}
+                          </span>
+                        </div>
+                        {svc.description && (
+                          <p
+                            className={`text-[10px] leading-snug line-clamp-2 ${
+                              checked ? 'text-[#1E1E1E]/85' : 'text-[#737373]'
+                            }`}
+                          >
+                            {svc.description}
+                          </p>
+                        )}
                       </button>
                     );
                   })}
@@ -880,7 +947,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
         const erpRole = serviceTarget.roles.find((r) => r.systemCode === 'ERP');
         const targetCompany = String(serviceTarget.metadata?.companyName || erpRole?.tenantId || serviceTarget.email);
         const now = new Date();
-        const activeCount = computeActiveAllowedServices(draftLicenses, now).length;
+        const activeCount = computeActiveAllowedServices(draftLicenses, now, mergedEditorServices).length;
         return (
           <Card className="p-6 border-2 border-[#DDF32C] space-y-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -890,13 +957,17 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                     <Layers className="h-4 w-4" />
                     Servis Giriş İcazələri (1 Aylıq) — {targetCompany}
                   </h4>
-                  <Badge variant="brand">{activeCount} / {ERP_SERVICES_CATALOG.length} aktiv</Badge>
+                  <Badge variant="brand">{activeCount} / {mergedEditorServices.length} aktiv</Badge>
                 </div>
                 <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-                  Biznes Admin: <strong>{serviceTarget.email}</strong> · Tenant: <code className="font-mono">{erpRole?.tenantId || 'global'}</code> · Seçilən hər yeni servisə avtomatik <strong>1 aylıq</strong> giriş icazəsi verilir.
+                  Biznes Admin: <strong>{serviceTarget.email}</strong> · Tenant: <code className="font-mono">{erpRole?.tenantId || 'global'}</code> · Bütün servislər canlı ERP kataloqundan dinamik oxunur.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" variant="secondary" isLoading={syncingCatalog} onClick={onSyncCatalog}>
+                  <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                  Servisləri Yenilə (Sync)
+                </Button>
                 <Button type="button" size="sm" variant="primary" onClick={grantAllOneMonth}>
                   Hamısına 1 ay ver
                 </Button>
@@ -917,15 +988,22 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
               </div>
             </div>
 
+            {catalogResult?.error && (
+              <div className="p-2.5 rounded-[8px] bg-amber-500/15 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{catalogResult.error}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {ERP_SERVICES_CATALOG.map((svc) => {
+              {mergedEditorServices.map((svc) => {
                 const lic = draftLicenses[svc.id];
                 const st = getServiceLicenseStatus(lic, now);
                 const isOn = st.state === 'active' || st.state === 'expiring_soon';
                 return (
                   <div
                     key={svc.id}
-                    className={`p-3.5 rounded-[12px] border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    className={`p-3.5 rounded-[12px] border transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
                       isOn
                         ? 'border-[#1E1E1E] dark:border-[#DDF32C] bg-[#DDF32C]/15 dark:bg-[#DDF32C]/10'
                         : st.state === 'expired'
@@ -937,14 +1015,18 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                       <input
                         type="checkbox"
                         checked={isOn}
-                        onChange={() => toggleDraftService(svc.id)}
+                        onChange={() => toggleDraftService(svc)}
                         className="mt-1 h-4 w-4 rounded accent-[#1E1E1E]"
                       />
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-semibold text-[#333333] dark:text-[#F2F2F2]">
-                            {svc.label}
+                            {svc.name}
                           </span>
+                          <span className="px-1.5 py-0.5 rounded bg-[#F2F2F7] dark:bg-[#2C2C2C] text-[10px] font-mono text-[#666666] dark:text-[#B5B5B5]">
+                            {svc.code}
+                          </span>
+                          {svc.isLegacy && <Badge variant="warning">Əlavə / Köhnə Servis</Badge>}
                           {st.state === 'active' && (
                             <Badge variant="success">{st.daysLeft} gün qalıb</Badge>
                           )}
@@ -954,13 +1036,17 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                           {st.state === 'expired' && <Badge variant="danger">Vaxtı bitib</Badge>}
                           {st.state === 'inactive' && <Badge variant="slate">Bağlıdır</Badge>}
                         </div>
-                        {lic?.expiresAt && (st.state !== 'inactive') ? (
-                          <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5] mt-1">
+                        <p className="text-[11px] font-medium text-[#666666] dark:text-[#B5B5B5]">
+                          {svc.category}
+                          {svc.description ? ` — ${svc.description}` : ''}
+                        </p>
+                        {lic?.expiresAt && st.state !== 'inactive' ? (
+                          <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5]">
                             Başlama: {formatAzShortDate(lic.grantedAt)} · Bitmə: <strong>{formatAzShortDate(lic.expiresAt)}</strong>
                           </p>
                         ) : (
-                          <p className="text-[11px] text-[#737373] mt-1">
-                            Seçildikdə 1 aylıq ({formatAzShortDate(addOneMonth(now).toISOString() )}-dək) aktivləşir
+                          <p className="text-[11px] text-[#737373]">
+                            Seçildikdə {svc.defaultDurationMonths || 1} aylıq ({formatAzShortDate(addOneMonth(now).toISOString())}-dək) aktivləşir
                           </p>
                         )}
                       </div>
@@ -971,7 +1057,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                         type="button"
                         size="sm"
                         variant={st.state === 'expired' ? 'primary' : 'secondary'}
-                        onClick={() => extendDraftService(svc.id)}
+                        onClick={() => extendDraftService(svc)}
                       >
                         <CalendarClock className="h-3.5 w-3.5 mr-1" />
                         +1 Ay
@@ -1091,8 +1177,9 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                 const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
                 const licenses = extractBusinessLicenses(acc.metadata);
                 const now = new Date();
-                const activeIds = computeActiveAllowedServices(licenses, now);
-                const expiredCount = ERP_SERVICES_CATALOG.filter(
+                const mergedSvcs = mergeCatalogWithLegacyLicenses(serviceCatalog, licenses);
+                const activeIds = computeActiveAllowedServices(licenses, now, mergedSvcs);
+                const expiredCount = mergedSvcs.filter(
                   (s) => getServiceLicenseStatus(licenses[s.id], now).state === 'expired',
                 ).length;
                 const earliestExp = activeIds
@@ -1128,7 +1215,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge variant={activeIds.length > 0 ? 'brand' : 'slate'}>
-                            {activeIds.length} / {ERP_SERVICES_CATALOG.length} aktiv
+                            {activeIds.length} / {mergedSvcs.length} aktiv
                           </Badge>
                           {expiredCount > 0 && (
                             <Badge variant="danger">{expiredCount} bitib</Badge>
@@ -1141,7 +1228,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                                 key={id}
                                 className="px-1.5 py-0.5 rounded bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[10px] font-medium text-[#3A3A3A] dark:text-[#CCCCCC]"
                               >
-                                {getServiceShortName(id)}
+                                {getServiceShortName(id, mergedSvcs)}
                               </span>
                             ))}
                             {activeIds.length > 3 && (

@@ -20,16 +20,18 @@ import Badge from '../../components/ui/Badge';
 import Skeleton from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 import { erpApi, extractErpError } from '../../api/erp.api';
-import {
-  ERP_SERVICES_CATALOG,
-  type ErpAdminConfig,
-  type ErpCurrencyItem,
-  type ErpProxyHealthResponse,
+import type {
+  ErpAdminConfig,
+  ErpCurrencyItem,
+  ErpPlatformService,
+  ErpProxyHealthResponse,
+  ErpServiceCatalogResult,
 } from '../../types/erp';
 import {
   computeActiveAllowedServices,
   extractBusinessLicenses,
   getServiceLicenseStatus,
+  mergeCatalogWithLegacyLicenses,
 } from '../../utils/businessServices';
 import {
   addRoadAudit,
@@ -59,6 +61,10 @@ interface ErpOverviewTabProps {
   erpAccounts: CentralAccount[];
   erpRoles: CentralRoleDefinition[];
   mailboxes: HeadlessMailbox[];
+  serviceCatalog: ErpPlatformService[];
+  catalogResult: ErpServiceCatalogResult | null;
+  syncingCatalog: boolean;
+  onSyncCatalog: () => void;
   roadState: RoadState;
   mutateRoad: (fn: (draft: RoadState) => void, toastMsg?: string) => void;
   onRefresh: () => Promise<void>;
@@ -76,6 +82,10 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
   erpAccounts,
   erpRoles,
   mailboxes,
+  serviceCatalog,
+  catalogResult,
+  syncingCatalog,
+  onSyncCatalog,
   roadState,
   mutateRoad,
   onRefresh,
@@ -94,8 +104,9 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
   let expiringOrExpiredTotal = 0;
   for (const ba of businessAdmins) {
     const lics = extractBusinessLicenses(ba.metadata);
-    activeServiceLicensesTotal += computeActiveAllowedServices(lics, now).length;
-    for (const svc of ERP_SERVICES_CATALOG) {
+    const merged = mergeCatalogWithLegacyLicenses(serviceCatalog, lics);
+    activeServiceLicensesTotal += computeActiveAllowedServices(lics, now, merged).length;
+    for (const svc of merged) {
       const st = getServiceLicenseStatus(lics[svc.id], now).state;
       if (st === 'expiring_soon' || st === 'expired') expiringOrExpiredTotal += 1;
     }
@@ -418,15 +429,20 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
               ERP Mikroservislərin Canlı Vəziyyəti
             </h3>
             <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-              Ayrı ERP serveri ({health?.erpBaseUrl || 'https://erp.uyol.app'}) üzərindəki 10 servisin statusu
+              Ayrı ERP serveri ({health?.erpBaseUrl || 'https://erp.uyol.app'}) üzərindəki {serviceCatalog.length} dinamik servisin statusu
+              {catalogResult?.source === 'live' ? ' · Canlı kataloq' : catalogResult?.source === 'cache' ? ' · Keş (5 dəq)' : ' · Ehtiyat kataloq'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {health && (
               <Badge variant={health.onlineCount === health.totalCount ? 'success' : 'warning'}>
                 {health.onlineCount} / {health.totalCount} aktiv
               </Badge>
             )}
+            <Button variant="secondary" size="sm" isLoading={syncingCatalog} onClick={onSyncCatalog}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+              Servisləri Yenilə (Sync)
+            </Button>
             <Button variant="secondary" size="sm" onClick={onRefresh}>
               <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
               Yoxla
@@ -434,19 +450,23 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {ERP_SERVICES_CATALOG.map((svcMeta) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+          {serviceCatalog.map((svcMeta) => {
             const probe = health?.services.find((s) => s.service === svcMeta.id);
             const isOnline = probe?.ok ?? false;
             return (
               <div
                 key={svcMeta.id}
+                title={svcMeta.description || svcMeta.name}
                 className="p-3.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#F2F2F7]/60 dark:bg-[#1E1E1E]/60 flex flex-col justify-between gap-2"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] leading-snug">
-                    {svcMeta.label}
-                  </span>
+                  <div className="min-w-0">
+                    <span className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] leading-snug block">
+                      {svcMeta.shortName || svcMeta.name}
+                    </span>
+                    <span className="text-[10px] font-mono text-[#737373] block">{svcMeta.code}</span>
+                  </div>
                   {isOnline ? (
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   ) : (

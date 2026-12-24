@@ -30,11 +30,14 @@ import Card from '../../components/ui/Card';
 import { erpApi } from '../../api/erp.api';
 import { accountsApi } from '../../api/accounts.api';
 import { headlessMailApi } from '../../api/headlessMail.api';
-import type {
-  ErpAdminConfig,
-  ErpAuditLog,
-  ErpCurrencyItem,
-  ErpProxyHealthResponse,
+import {
+  FALLBACK_ERP_SERVICES,
+  type ErpAdminConfig,
+  type ErpAuditLog,
+  type ErpCurrencyItem,
+  type ErpPlatformService,
+  type ErpProxyHealthResponse,
+  type ErpServiceCatalogResult,
 } from '../../types/erp';
 import type {
   CentralAccount,
@@ -233,11 +236,14 @@ export const ErpWorkspace: React.FC = () => {
   const [selectedRoadCompanyId, setSelectedRoadCompanyId] = useState<string | null>(null);
   const [tenantsSubMode, setTenantsSubMode] = useState<'business-admins' | 'road-saas'>('business-admins');
 
-  // Live ERP server data
+  // Live ERP server data + dynamic Service Discovery Catalog
   const [health, setHealth] = useState<ErpProxyHealthResponse | null>(null);
   const [config, setConfig] = useState<ErpAdminConfig | null>(null);
   const [currencies, setCurrencies] = useState<ErpCurrencyItem[]>([]);
   const [erpLogs, setErpLogs] = useState<ErpAuditLog[]>([]);
+  const [serviceCatalog, setServiceCatalog] = useState<ErpPlatformService[]>(FALLBACK_ERP_SERVICES);
+  const [catalogResult, setCatalogResult] = useState<ErpServiceCatalogResult | null>(null);
+  const [syncingCatalog, setSyncingCatalog] = useState(false);
 
   // Live accounts.uyol.app ERP data
   const [erpAccounts, setErpAccounts] = useState<CentralAccount[]>([]);
@@ -271,10 +277,32 @@ export const ErpWorkspace: React.FC = () => {
     [navigate],
   );
 
+  const syncServiceCatalog = useCallback(
+    async (forceRefresh = true) => {
+      setSyncingCatalog(true);
+      try {
+        const res = await erpApi.getPlatformServices(forceRefresh);
+        setServiceCatalog(res.services);
+        setCatalogResult(res);
+        if (forceRefresh) {
+          if (res.source === 'live') {
+            toast('success', `ERP servis kataloqu yeniləndi (${res.services.length} servis tapıldı)`);
+          } else {
+            toast('info', res.error || `Keş/ehtiyat kataloq istifadə olunur (${res.services.length} servis)`);
+          }
+        }
+      } finally {
+        setSyncingCatalog(false);
+      }
+    },
+    [toast],
+  );
+
   const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
       const [
+        catalogRes,
         healthRes,
         cfgRes,
         curRes,
@@ -285,6 +313,7 @@ export const ErpWorkspace: React.FC = () => {
         mbRes,
         alRes,
       ] = await Promise.allSettled([
+        erpApi.getPlatformServices(false),
         erpApi.getProxyHealth(),
         erpApi.getConfig(),
         erpApi.getCurrencies(),
@@ -296,6 +325,10 @@ export const ErpWorkspace: React.FC = () => {
         accountsConnected ? headlessMailApi.listAliases() : Promise.resolve([]),
       ]);
 
+      if (catalogRes.status === 'fulfilled') {
+        setServiceCatalog(catalogRes.value.services);
+        setCatalogResult(catalogRes.value);
+      }
       if (healthRes.status === 'fulfilled') setHealth(healthRes.value);
       if (cfgRes.status === 'fulfilled') setConfig(cfgRes.value);
       if (curRes.status === 'fulfilled') setCurrencies(curRes.value.currencies || []);
@@ -444,6 +477,10 @@ export const ErpWorkspace: React.FC = () => {
           erpAccounts={erpAccounts}
           erpRoles={erpRoles}
           mailboxes={mailboxes}
+          serviceCatalog={serviceCatalog}
+          catalogResult={catalogResult}
+          syncingCatalog={syncingCatalog}
+          onSyncCatalog={() => void syncServiceCatalog(true)}
           roadState={roadState}
           mutateRoad={mutateRoad}
           onRefresh={loadAllData}
@@ -490,7 +527,14 @@ export const ErpWorkspace: React.FC = () => {
           </div>
 
           {tenantsSubMode === 'business-admins' ? (
-            <ErpTenantsDnsTab erpAccounts={erpAccounts} onRefresh={loadAllData} />
+            <ErpTenantsDnsTab
+              erpAccounts={erpAccounts}
+              serviceCatalog={serviceCatalog}
+              catalogResult={catalogResult}
+              syncingCatalog={syncingCatalog}
+              onSyncCatalog={() => void syncServiceCatalog(true)}
+              onRefresh={loadAllData}
+            />
           ) : (
             <RoadCompaniesTab
               state={roadState}
@@ -533,6 +577,7 @@ export const ErpWorkspace: React.FC = () => {
         <ErpUsersTab
           erpAccounts={erpAccounts}
           erpRoles={erpRoles}
+          serviceCatalog={serviceCatalog}
           onRefresh={loadAllData}
         />
       )}

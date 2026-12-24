@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -52,15 +53,18 @@ from .whatsapp_parser import (
 logger = logging.getLogger("uyol-tasks-router")
 
 ERP_BASE_URL = os.getenv("ERP_BASE_URL", "https://erp.uyol.app").rstrip("/")
-ALLOWED_ERP_PROXY_SERVICES = frozenset(
-    {"admin", "email", "logistics", "tasks", "finance", "hr", "crm", "legal", "analytics", "road"}
+ERP_CATALOG_URL = os.getenv("ERP_CATALOG_URL", f"{ERP_BASE_URL}/svc/admin/api/v1/platform/services").strip()
+ERP_SERVICE_ID_RE = re.compile(r"^[a-z0-9_-]{2,40}$")
+FALLBACK_ERP_SERVICES = (
+    "admin", "logistics", "tasks", "finance", "hr",
+    "crm", "legal", "analytics", "email", "road", "webpage", "maru",
 )
 
 
 def build_erp_upstream_url(service: str, subpath: str, base_url: Optional[str] = None) -> str:
     svc = (service or "").strip().lower()
-    if svc not in ALLOWED_ERP_PROXY_SERVICES:
-        raise HTTPException(status_code=400, detail=f"İcazəsiz ERP servisi: {service}")
+    if not ERP_SERVICE_ID_RE.match(svc):
+        raise HTTPException(status_code=400, detail=f"Yanlış ERP servis ID-si: {service}")
     clean_sub = (subpath or "").lstrip("/")
     if ".." in clean_sub or "://" in clean_sub or clean_sub.startswith("\\"):
         raise HTTPException(status_code=400, detail="Yanlış ERP sorğu yolu")
@@ -1812,10 +1816,24 @@ def create_tasks_router(get_current_admin_dep) -> APIRouter:
         if actor["taskRole"] != "admin":
             raise HTTPException(status_code=403, detail="ERP idarəetməsi yalnız Super Admin üçün əlçatandır")
 
-        services_order = [
-            "admin", "logistics", "tasks", "finance", "hr",
-            "crm", "legal", "analytics", "email", "road",
-        ]
+        services_order: List[str] = list(FALLBACK_ERP_SERVICES)
+        try:
+            async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as catalog_client:
+                cat_resp = await catalog_client.get(ERP_CATALOG_URL)
+                if 200 <= cat_resp.status_code < 300:
+                    cat_json = cat_resp.json()
+                    raw_svcs = cat_json.get("services") if isinstance(cat_json, dict) else None
+                    if isinstance(raw_svcs, list) and raw_svcs:
+                        discovered = []
+                        for item in sorted(raw_svcs, key=lambda s: int(s.get("order", 999)) if isinstance(s, dict) else 999):
+                            if isinstance(item, dict):
+                                sid = str(item.get("id") or "").strip().lower()
+                                if ERP_SERVICE_ID_RE.match(sid) and sid not in discovered:
+                                    discovered.append(sid)
+                        if discovered:
+                            services_order = discovered
+        except Exception as exc:
+            logger.debug("ERP catalog discovery fallback in _health: %s", exc)
 
         async def _probe(client: httpx.AsyncClient, svc: str) -> Dict[str, Any]:
             url = build_erp_upstream_url(svc, "health")

@@ -3,6 +3,32 @@ export interface ErpServiceMeta {
   label: string;
 }
 
+export interface ErpPlatformService {
+  id: string;
+  code: string;
+  order: number;
+  port?: number;
+  name: string;
+  shortName: string;
+  category: string;
+  description: string;
+  defaultDurationMonths: number;
+  licensable: boolean;
+  status: string;
+  /** True when preserved from existing account.metadata.serviceLicenses even if absent from live catalog */
+  isLegacy?: boolean;
+}
+
+export interface ErpServiceCatalogResult {
+  platform: string;
+  version: string;
+  total: number;
+  services: ErpPlatformService[];
+  source: 'live' | 'cache' | 'fallback';
+  fetchedAt: string;
+  error?: string;
+}
+
 export interface BusinessServiceLicense {
   serviceId: string;
   enabled: boolean;
@@ -14,18 +40,175 @@ export interface BusinessServiceLicense {
 
 export type BusinessServiceLicenseMap = Record<string, BusinessServiceLicense>;
 
-export const ERP_SERVICES_CATALOG: ErpServiceMeta[] = [
-  { id: 'admin', label: '0. Admin & Hesablar' },
-  { id: 'logistics', label: '1. Lojistika' },
-  { id: 'tasks', label: '2. Tapşırıqlar & Çat' },
-  { id: 'finance', label: '3. Maliyyə (1C)' },
-  { id: 'hr', label: '4. İnsan Resursları' },
-  { id: 'crm', label: '5. CRM & Sosial Media' },
-  { id: 'legal', label: '6. Hüquq & Gömrük' },
-  { id: 'analytics', label: '7. Statistika & BI' },
-  { id: 'email', label: '8. E-mail (mail.uyol.app)' },
-  { id: 'road', label: '9. Road (Situasiya Reysləri)' },
+export const ERP_SERVICE_ID_REGEX = /^[a-z0-9_-]{2,40}$/;
+
+/**
+ * Fallback 12-service catalog used ONLY when erp.uyol.app is temporarily unreachable
+ * and no previously cached catalog exists in memory or localStorage.
+ */
+export const FALLBACK_ERP_SERVICES: ErpPlatformService[] = [
+  {
+    id: 'admin',
+    code: '00-admin',
+    order: 0,
+    port: 8000,
+    name: 'Admin & İdarəetmə',
+    shortName: 'Admin',
+    category: 'İdarəetmə & Təhlükəsizlik',
+    description: 'Hesablar, rollar (RBAC), bildirişlər, biznes balansı, servislər kataloqu, valyuta və silinməz audit logları.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'logistics',
+    code: '01-logistics',
+    order: 1,
+    port: 8001,
+    name: 'Lojistika & Daşımalar',
+    shortName: 'Lojistika',
+    category: 'Əməliyyat',
+    description: 'Ucdan-uca TMS, Anbar (WMS), TIR Carnet, Avtopark, yük birləşdirmə, canlı xəritə və deadline idarəetməsi.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'tasks',
+    code: '02-tasks',
+    order: 2,
+    port: 8002,
+    name: 'Tapşırıqlar & Komanda Çatı',
+    shortName: 'Tapşırıqlar',
+    category: 'Əməkdaşlıq',
+    description: 'Lojistikaya uyğunlaşdırılmış Kanban lövhəsi, fərdi və qrup çatları, təqvim, KPI hesabatları və parametrlər.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'finance',
+    code: '03-finance',
+    order: 3,
+    port: 8003,
+    name: 'Maliyyə & Mühasibatlıq',
+    shortName: 'Maliyyə',
+    category: 'Maliyyə',
+    description: '1C standartlı Reys Rentabelliyi (P&L), e-Qaimə & ƏDV (0%/18%), Debitor/Kreditor (AR/AP), Üzləşdirmə Aktı, Bank/Kassa və FX.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'hr',
+    code: '04-hr',
+    order: 4,
+    port: 8004,
+    name: 'İnsan Resursları (HR)',
+    shortName: 'İnsan Resursları',
+    category: 'İnsan Resursları',
+    description: 'Əməkdaşlar, Maaş mərkəzi (AR vergi/DSMF/İTS), sürücü sənəd arxivi, əmək müqavilələri, AETR, məzuniyyət və ad günləri.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'crm',
+    code: '05-crm',
+    order: 5,
+    port: 8005,
+    name: 'CRM & Sosial Media',
+    shortName: 'CRM',
+    category: 'Satış & Marketinq',
+    description: 'VÖEN müştəri bazası, Kanban satış qıfı, qiymət təklifləri, omnichannel sosial media inbox, kampaniyalar və SLA.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'legal',
+    code: '06-legal',
+    order: 6,
+    port: 8006,
+    name: 'Hüquq & Gömrük (DGK)',
+    shortName: 'Hüquq',
+    category: 'Hüquq & Uyğunluq',
+    description: 'Gömrük (DGK) bəyannamələri, vahid Müqavilələr mərkəzi + Şablon Studiyası, Sənəd Arxivi, E-İmza, CMR iddiaları və DOZVOL.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'analytics',
+    code: '07-analytics',
+    order: 7,
+    port: 8007,
+    name: 'Statistika & Analitika (BI)',
+    shortName: 'Statistika',
+    category: 'Analitika',
+    description: 'Fərdiləşdirilən BI paneli, interaktiv qrafiklər, bütün datalar cədvəli və seçimli Excel/PDF ixrac studiyası.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'email',
+    code: '08-email',
+    order: 8,
+    port: 8008,
+    name: 'Korporativ E-mail',
+    shortName: 'E-mail',
+    category: 'Kommunikasiya',
+    description: 'mail.uyol.app IMAP/SMTP inteqrasiyalı vebmail, şablonlar, korporativ imza və şirkət domenləri.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'road',
+    code: '09-road',
+    order: 9,
+    port: 8009,
+    name: 'Road (Situasiya Əsaslı Reys)',
+    shortName: 'Road',
+    category: 'Əməliyyat',
+    description: 'Situasiya əsaslı operativ reys planlaması, yeni reys ustası, TIR Carnet, avtopark və soraqçalar.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'webpage',
+    code: '10-webpage',
+    order: 10,
+    port: 8010,
+    name: 'Web Page (Landing Studio)',
+    shortName: 'Web Page',
+    category: 'Satış & Marketinq',
+    description: 'Kod yazmadan bir neçə dəqiqədə şirkət üçün landing page dizaynı, canlı dərc (/sites) və müraciət toplama.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
+  {
+    id: 'maru',
+    code: '11-maru',
+    order: 11,
+    port: 8011,
+    name: 'Maru (Tam Reys Platforması)',
+    shortName: 'Maru',
+    category: 'Əməliyyat',
+    description: '9 mərhələli tam reys idarəetməsi, xərclər, invoice reyestri, bank CSV çıxarışı, bəyannamələr, müqavilələr, TIR Carnet, maaş və avtopark.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    status: 'active',
+  },
 ];
+
+export const ERP_SERVICES_CATALOG: ErpServiceMeta[] = FALLBACK_ERP_SERVICES.map((s) => ({
+  id: s.id,
+  label: `${s.order}. ${s.name}`,
+}));
 
 export interface ErpPermissions {
   can_manage_owners: boolean;

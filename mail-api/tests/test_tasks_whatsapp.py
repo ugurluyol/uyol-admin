@@ -246,7 +246,7 @@ class TestRBACAndBotStateMachine(unittest.TestCase):
 
 
 class ErpProxySecurityTests(unittest.TestCase):
-    def test_valid_erp_proxy_url(self):
+    def test_valid_erp_proxy_url_including_dynamic_services(self):
         from app.tasks_router import build_erp_upstream_url
 
         url = build_erp_upstream_url("admin", "api/v1/auth/accounts/owner", base_url="https://erp.uyol.app")
@@ -255,13 +255,23 @@ class ErpProxySecurityTests(unittest.TestCase):
         url2 = build_erp_upstream_url("email", "/api/v1/email/domains", base_url="https://erp.uyol.app/")
         self.assertEqual(url2, "https://erp.uyol.app/svc/email/api/v1/email/domains")
 
-    def test_blocks_unlisted_service_and_traversal(self):
+        url3 = build_erp_upstream_url("maru", "health", base_url="https://erp.uyol.app")
+        self.assertEqual(url3, "https://erp.uyol.app/svc/maru/health")
+
+        url4 = build_erp_upstream_url("webpage", "api/v1/sites", base_url="https://erp.uyol.app")
+        self.assertEqual(url4, "https://erp.uyol.app/svc/webpage/api/v1/sites")
+
+    def test_blocks_invalid_service_ids_and_traversal(self):
         from fastapi import HTTPException
         from app.tasks_router import build_erp_upstream_url
 
         with self.assertRaises(HTTPException) as ctx:
-            build_erp_upstream_url("internal-secret", "health")
+            build_erp_upstream_url("../etc", "health")
         self.assertEqual(ctx.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as ctx_short:
+            build_erp_upstream_url("x", "health")
+        self.assertEqual(ctx_short.exception.status_code, 400)
 
         with self.assertRaises(HTTPException) as ctx2:
             build_erp_upstream_url("admin", "../../etc/passwd")

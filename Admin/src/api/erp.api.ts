@@ -1,19 +1,84 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
-import type {
-  ErpAccount,
-  ErpAdminConfig,
-  ErpAuditLog,
-  ErpCurrencyItem,
-  ErpEmailDomain,
-  ErpEmailProvisionLog,
-  ErpMailbox,
-  ErpNotification,
-  ErpOutboxItem,
-  ErpPasswordResetRequest,
-  ErpProxyHealthResponse,
-  ErpRole,
-  ErpServiceMeta,
+import {
+  ERP_SERVICE_ID_REGEX,
+  FALLBACK_ERP_SERVICES,
+  type ErpAccount,
+  type ErpAdminConfig,
+  type ErpAuditLog,
+  type ErpCurrencyItem,
+  type ErpEmailDomain,
+  type ErpEmailProvisionLog,
+  type ErpMailbox,
+  type ErpNotification,
+  type ErpOutboxItem,
+  type ErpPasswordResetRequest,
+  type ErpPlatformService,
+  type ErpProxyHealthResponse,
+  type ErpRole,
+  type ErpServiceCatalogResult,
+  type ErpServiceMeta,
 } from '../types/erp';
+
+export const ERP_CATALOG_URL: string =
+  (import.meta.env.VITE_ERP_CATALOG_URL as string | undefined)?.trim() ||
+  'https://erp.uyol.app/svc/admin/api/v1/platform/services';
+
+const ERP_CATALOG_CACHE_KEY = 'uyol_erp_services_catalog_v1';
+const ERP_CATALOG_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+let catalogMemCache: { result: ErpServiceCatalogResult; expiresAt: number } | null = null;
+
+function normalizePlatformServices(rawServices: unknown): ErpPlatformService[] {
+  if (!Array.isArray(rawServices)) return [];
+  const seen = new Set<string>();
+  const normalized: ErpPlatformService[] = [];
+  for (const item of rawServices) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = String(rec.id || '').trim().toLowerCase();
+    if (!ERP_SERVICE_ID_REGEX.test(id) || seen.has(id)) continue;
+    if (rec.licensable === false) continue;
+    seen.add(id);
+    const order = typeof rec.order === 'number' ? rec.order : normalized.length;
+    const name = String(rec.name || rec.shortName || id).trim();
+    normalized.push({
+      id,
+      code: String(rec.code || id).trim(),
+      order,
+      port: typeof rec.port === 'number' ? rec.port : undefined,
+      name,
+      shortName: String(rec.shortName || name).trim(),
+      category: String(rec.category || 'Digər').trim(),
+      description: String(rec.description || '').trim(),
+      defaultDurationMonths: Math.max(1, Number(rec.defaultDurationMonths) || 1),
+      licensable: rec.licensable !== false,
+      status: String(rec.status || 'active').trim(),
+    });
+  }
+  return normalized.sort((a, b) => a.order - b.order);
+}
+
+function readStoredCatalog(): ErpServiceCatalogResult | null {
+  try {
+    const raw = localStorage.getItem(ERP_CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ErpServiceCatalogResult;
+    if (parsed && Array.isArray(parsed.services) && parsed.services.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return null;
+}
+
+function writeStoredCatalog(res: ErpServiceCatalogResult): void {
+  try {
+    localStorage.setItem(ERP_CATALOG_CACHE_KEY, JSON.stringify(res));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export const ERP_TOKEN_STORAGE_KEY = 'uyol_erp_access_token';
 export const ERP_USER_STORAGE_KEY = 'uyol_erp_user';
@@ -75,7 +140,78 @@ export function extractErpError(err: unknown, fallback = 'ERP sorğusu zamanı x
 }
 
 export const erpApi = {
-  // Health across all 10 ERP microservices
+  // Dynamic ERP Service Discovery Catalog (5-minute cache + localStorage + 12-service fallback)
+  getPlatformServices: async (forceRefresh = false): Promise<ErpServiceCatalogResult> => {
+    const now = Date.now();
+    if (!forceRefresh && catalogMemCache && catalogMemCache.expiresAt > now) {
+      return { ...catalogMemCache.result, source: 'cache' };
+    }
+
+    const tryParse = (data: unknown): ErpServiceCatalogResult | null => {
+      if (!data || typeof data !== 'object') return null;
+      const obj = data as Record<string, unknown>;
+      const services = normalizePlatformServices(obj.services);
+      if (services.length === 0) return null;
+      return {
+        platform: String(obj.platform || 'U YOL ERP'),
+        version: String(obj.version || '1.0.0'),
+        total: services.length,
+        services,
+        source: 'live',
+        fetchedAt: new Date().toISOString(),
+      };
+    };
+
+    let lastErr = '';
+    // 1) Direct public CORS fetch to ERP Service Discovery endpoint
+    try {
+      const { data } = await axios.get(ERP_CATALOG_URL, { timeout: 8000 });
+      const parsed = tryParse(data);
+      if (parsed) {
+        catalogMemCache = { result: parsed, expiresAt: now + ERP_CATALOG_TTL_MS };
+        writeStoredCatalog(parsed);
+        return parsed;
+      }
+    } catch (err) {
+      lastErr = extractErpError(err, 'ERP kataloquna birbaşa qoşulmaq olmadı');
+    }
+
+    // 2) Fallback through our authenticated mail-api ERP proxy (in case direct browser network is restricted)
+    try {
+      const { data } = await erpClient.get('/admin/api/v1/platform/services', { timeout: 8000 });
+      const parsed = tryParse(data);
+      if (parsed) {
+        catalogMemCache = { result: parsed, expiresAt: now + ERP_CATALOG_TTL_MS };
+        writeStoredCatalog(parsed);
+        return parsed;
+      }
+    } catch (err) {
+      if (!lastErr) lastErr = extractErpError(err, 'ERP kataloq sorğusu uğursuz oldu');
+    }
+
+    // 3) Last successful cached catalog from memory or localStorage
+    const cached = catalogMemCache?.result || readStoredCatalog();
+    if (cached) {
+      return {
+        ...cached,
+        source: 'cache',
+        error: lastErr || 'ERP serveri müvəqqəti əlçatmazdır — son keşlənmiş kataloq göstərilir',
+      };
+    }
+
+    // 4) Built-in 12-service fallback so UI never crashes
+    return {
+      platform: 'U YOL ERP',
+      version: 'fallback',
+      total: FALLBACK_ERP_SERVICES.length,
+      services: FALLBACK_ERP_SERVICES,
+      source: 'fallback',
+      fetchedAt: new Date().toISOString(),
+      error: lastErr || 'ERP serveri müvəqqəti əlçatmazdır — ehtiyat 12 servislik kataloq göstərilir',
+    };
+  },
+
+  // Health across all dynamically discovered ERP microservices
   getProxyHealth: async (): Promise<ErpProxyHealthResponse> => {
     const { data } = await erpClient.get<ErpProxyHealthResponse>('/_health');
     return data;

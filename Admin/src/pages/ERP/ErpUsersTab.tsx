@@ -27,16 +27,18 @@ import {
   type CentralDeliveryResult,
   type CentralRoleDefinition,
 } from '../../types/accounts';
-import { ERP_SERVICES_CATALOG } from '../../types/erp';
+import type { ErpPlatformService } from '../../types/erp';
 import {
   computeActiveAllowedServices,
   extractBusinessLicenses,
   formatAzShortDate,
+  mergeCatalogWithLegacyLicenses,
 } from '../../utils/businessServices';
 
 interface ErpUsersTabProps {
   erpAccounts: CentralAccount[];
   erpRoles: CentralRoleDefinition[];
+  serviceCatalog: ErpPlatformService[];
   onRefresh: () => Promise<void>;
 }
 
@@ -58,6 +60,7 @@ function generateStrongPassword(): string {
 export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
   erpAccounts,
   erpRoles,
+  serviceCatalog,
   onRefresh,
 }) => {
   const { toast } = useToast();
@@ -522,7 +525,8 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
               {filtered.map((acc) => {
                 const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
                 const licenses = extractBusinessLicenses(acc.metadata);
-                const activeSvcs = computeActiveAllowedServices(licenses);
+                const mergedSvcs = mergeCatalogWithLegacyLicenses(serviceCatalog, licenses);
+                const activeSvcs = computeActiveAllowedServices(licenses, new Date(), mergedSvcs);
                 const earliestExp = activeSvcs
                   .map((id) => licenses[id]?.expiresAt)
                   .filter(Boolean)
@@ -558,7 +562,7 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
                   </td>
                   <td className="py-3 pr-4 text-xs">
                     <Badge variant={activeSvcs.length > 0 ? 'brand' : 'slate'}>
-                      {activeSvcs.length} / {ERP_SERVICES_CATALOG.length} servis
+                      {activeSvcs.length} / {mergedSvcs.length} servis
                     </Badge>
                     {earliestExp && (
                       <p className="text-[10px] text-[#737373] mt-0.5">
