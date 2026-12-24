@@ -35,6 +35,13 @@ import {
   Building2,
   Mail,
   Activity,
+  Inbox,
+  Receipt,
+  CreditCard,
+  Truck,
+  Coins,
+  Wifi,
+  Smartphone,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -83,17 +90,34 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     ? 'ADMIN'
     : user?.roles?.[0] || 'ADMIN';
 
-  // ERP Mode Sidebar (SuperAdmin only)
+  // ERP Mode Sidebar (SuperAdmin only — Road SaaS Admin + UYOL ERP Live Controls)
   const erpGroups: NavGroup[] = [
     {
       id: 'erp-core',
-      label: 'ERP İdarəetmə',
+      label: 'ERP Platforma',
       icon: Building2,
       items: [
-        { to: '/erp/overview', label: 'Ümumi baxış', icon: LayoutDashboard },
-        { to: '/erp/tenants', label: 'Şirkətlər & Biznes Admin', icon: Globe },
-        { to: '/erp/users', label: 'İstifadəçilər', icon: Users },
+        { to: '/erp/overview', label: 'Panel (Ümumi baxış)', icon: LayoutDashboard },
+        { to: '/erp/requests', label: 'Müraciətlər', icon: Inbox },
+        { to: '/erp/tenants', label: 'Şirkətlər & Biznes Admin', icon: Building2 },
+        { to: '/erp/invoices', label: 'Hesab-faktura və Aktlar', icon: Receipt },
+        { to: '/erp/payments', label: 'Ödənişlər', icon: CreditCard },
+        { to: '/erp/drivers', label: 'Sürücülər (ERP)', icon: Truck },
+        { to: '/erp/users', label: 'ERP İstifadəçiləri', icon: Users },
         { to: '/erp/email', label: 'E-poçt', icon: Mail },
+      ],
+    },
+    {
+      id: 'erp-settings',
+      label: 'Ayarlar & Audit',
+      icon: Settings,
+      items: [
+        { to: '/erp/tariffs', label: 'Standart Tariflər', icon: Tags },
+        { to: '/erp/currencies', label: 'Valyutalar və Məzənnə', icon: Coins },
+        { to: '/erp/esim', label: 'e-SIM Paketləri', icon: Wifi },
+        { to: '/erp/vpn', label: 'VPN Ölkələri', icon: Globe },
+        { to: '/erp/app-distribution', label: 'Tətbiqin Paylanması', icon: Smartphone },
+        { to: '/erp/requisites', label: 'Bizim Rekvizitlər', icon: FileText },
         { to: '/erp/audit', label: 'Audit və Dəstək', icon: Activity },
         { to: '/admin/accounts', label: 'Mərkəzi Hesablar', icon: ShieldAlert },
       ],
@@ -176,6 +200,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => ({
     'erp-core': true,
+    'erp-settings': true,
     analytics: true,
     ocm: true,
     'users-drivers': false,

@@ -7,10 +7,12 @@ import { useToast } from '../../components/ui/Toast';
 import { erpApi, extractErpError } from '../../api/erp.api';
 import type { ErpAuditLog } from '../../types/erp';
 import type { CentralAuditLog } from '../../types/accounts';
+import type { RoadAuditEntry } from '../../utils/roadBillingStore';
 
 interface ErpAuditSupportTabProps {
   erpLogs: ErpAuditLog[];
   accountsErpLogs: CentralAuditLog[];
+  roadAuditLogs: RoadAuditEntry[];
 }
 
 const formatDate = (iso?: string | null) => {
@@ -29,6 +31,7 @@ const formatDate = (iso?: string | null) => {
 export const ErpAuditSupportTab: React.FC<ErpAuditSupportTabProps> = ({
   erpLogs,
   accountsErpLogs,
+  roadAuditLogs,
 }) => {
   const { toast } = useToast();
   const [logSearch, setLogSearch] = useState('');
@@ -73,6 +76,46 @@ export const ErpAuditSupportTab: React.FC<ErpAuditSupportTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Road Platform SaaS Billing & Onboarding Audit */}
+      <Card className="p-6 space-y-4">
+        <div>
+          <h3 className="text-base font-semibold flex items-center gap-2">
+            <Activity className="h-4 w-4" />
+            Platforma Billing & Onboarding Auditi ({roadAuditLogs.length})
+          </h3>
+          <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
+            Müraciət, müqavilə, şirkət avans balansı, ödəniş, akt, sürücü sənəd yoxlaması və ayar əməliyyatları (silinmir)
+          </p>
+        </div>
+        <div className="overflow-x-auto max-h-64 overflow-y-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[#E6E6E6] dark:border-[#333333] uppercase text-[#737373]">
+                <th className="py-2 pr-3">Vaxt</th>
+                <th className="py-2 pr-3">Kim</th>
+                <th className="py-2">Nə edib</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
+              {roadAuditLogs.map((a, idx) => (
+                <tr key={idx}>
+                  <td className="py-2 pr-3 whitespace-nowrap font-mono text-[#737373]">{a.ts}</td>
+                  <td className="py-2 pr-3 font-medium">{a.who}</td>
+                  <td className="py-2 text-[#3A3A3A] dark:text-[#CCCCCC]">{a.txt}</td>
+                </tr>
+              ))}
+              {roadAuditLogs.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="py-6 text-center text-[#737373]">
+                    Qeyd yoxdur.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
       {/* Central accounts.uyol.app ERP Account Audit Logs */}
       <Card className="p-6 space-y-4">
         <div>

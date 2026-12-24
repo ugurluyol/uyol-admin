@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Building2,
   CheckCircle2,
   Coins,
@@ -9,6 +10,7 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  TrendingUp,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -29,6 +31,23 @@ import {
   extractBusinessLicenses,
   getServiceLicenseStatus,
 } from '../../utils/businessServices';
+import {
+  addRoadAudit,
+  bal,
+  billable,
+  calcMonth,
+  closeMonth,
+  companyStatus,
+  mAdd,
+  mName,
+  money,
+  openM,
+  r2,
+  toAZN,
+  tripsIn,
+  usedInMonth,
+  type RoadState,
+} from '../../utils/roadBillingStore';
 import type { CentralAccount, CentralRoleDefinition } from '../../types/accounts';
 import type { HeadlessMailbox } from '../../types/headlessMail';
 
@@ -40,8 +59,11 @@ interface ErpOverviewTabProps {
   erpAccounts: CentralAccount[];
   erpRoles: CentralRoleDefinition[];
   mailboxes: HeadlessMailbox[];
+  roadState: RoadState;
+  mutateRoad: (fn: (draft: RoadState) => void, toastMsg?: string) => void;
   onRefresh: () => Promise<void>;
   onNavigateTab: (path: string) => void;
+  onOpenRoadCompany: (companyId: string) => void;
 }
 
 const formatNum = (n: number) => new Intl.NumberFormat('az-AZ').format(n);
@@ -54,8 +76,11 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
   erpAccounts,
   erpRoles,
   mailboxes,
+  roadState,
+  mutateRoad,
   onRefresh,
   onNavigateTab,
+  onOpenRoadCompany,
 }) => {
   const { toast } = useToast();
   const [savingConfig, setSavingConfig] = useState(false);
@@ -141,9 +166,224 @@ export const ErpOverviewTab: React.FC<ErpOverviewTabProps> = ({
     },
   ];
 
+  // Road Advance-Balance SaaS Panel Calculations
+  const curM = roadState.today.slice(0, 7);
+  const liveCos = roadState.cos.filter((c) => !c.stop && c.activated);
+  const calcMonthUsageAZN = (mm: string) => {
+    let tr = 0;
+    let ac = 0;
+    let mn = 0;
+    for (const c of roadState.cos) {
+      const u = usedInMonth(c, mm);
+      const rate = roadState.rates[u.cur] || 1;
+      tr += u.trip * rate;
+      ac += u.act * rate;
+      mn += u.min * rate;
+    }
+    if (mm === curM) {
+      for (const c of roadState.cos) {
+        const C = calcMonth(c, curM);
+        if (C) mn += toAZN(roadState, C.top, C.cur);
+      }
+    }
+    return { tr: r2(tr), ac: r2(ac), mn: r2(mn) };
+  };
+  const revRows = Array.from({ length: 6 }, (_, i) => mAdd(curM, i - 5)).map((mm) => ({
+    mm,
+    ...calcMonthUsageAZN(mm),
+  }));
+  const curRev = revRows[5];
+  const revTotal = (r: { tr: number; ac: number; mn: number }) => r2(r.tr + r.ac + r.mn);
+  const maxRev = Math.max(1, ...revRows.map(revTotal));
+  const sumBalancesAZN = r2(
+    roadState.cos.reduce((a, c) => a + toAZN(roadState, Math.max(0, bal(c)), c.cur), 0),
+  );
+  const creditUsedAZN = r2(
+    roadState.cos.reduce((a, c) => a + toAZN(roadState, Math.max(0, -bal(c)), c.cur), 0),
+  );
+  const tripsThisMonth = roadState.cos.reduce(
+    (a, c) => a + tripsIn(c, curM).filter(billable).length,
+    0,
+  );
+  const lowBalanceCos = roadState.cos.filter((c) => ['bad', 'low'].includes(companyStatus(roadState, c)[1]));
+  const waitingCos = roadState.cos.filter((c) => companyStatus(roadState, c)[1] === 'wait');
+  const unclosedCos = roadState.cos
+    .map((c) => [c, openM(c, curM)] as const)
+    .filter((x) => x[1].length > 0);
+
+  const handleClosePastMonths = () => {
+    let aktCount = 0;
+    let minCount = 0;
+    const months = new Set<string>();
+    mutateRoad((S) => {
+      for (const c of S.cos) {
+        for (const m of openM(c, curM)) {
+          const k = closeMonth(S, c, m);
+          if (!k) continue;
+          months.add(m);
+          if ('empty' in k) {
+            addRoadAudit(S, `Ay bağlandı: ${c.name}, ${mName(m)} — xidmət yoxdur`);
+            continue;
+          }
+          aktCount++;
+          const hasMin = k.lines.find((l) => l[0].startsWith('Aylıq'));
+          if (hasMin) minCount++;
+          addRoadAudit(S, `Ay bağlandı: ${c.name}, ${mName(m)} — akt ${k.no}, ${money(k.total, k.cur)}`);
+        }
+      }
+    });
+    if (months.size > 0) {
+      toast('success', `${Array.from(months).sort().map(mName).join(', ')}: ${aktCount} akt, ${minCount} minimuma tamamlama`);
+    } else {
+      toast('info', 'Bağlanmamış keçmiş ay yoxdur');
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* KPI Cards */}
+      {/* Road SaaS Advance-Balance Revenue & Operations Overview */}
+      <Card className="p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
+              <TrendingUp className="h-5 w-5" />
+              {mName(curM)}: {money(revTotal(curRev), 'AZN')} gəlir (Avans modeli)
+            </h3>
+            <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
+              Gəlir balansdan faktiki tutulan məbləğdir · {liveCos.length} aktiv SaaS şirkət · {tripsThisMonth} reys
+            </p>
+          </div>
+          <Button size="sm" variant="primary" onClick={handleClosePastMonths}>
+            Keçmiş ayları bağla — minimum və aktlar
+          </Button>
+        </div>
+
+        {unclosedCos.length > 0 && (
+          <div className="p-3.5 rounded-[10px] bg-amber-500/15 border border-amber-500/40 text-xs text-amber-900 dark:text-amber-200">
+            <strong>Bağlanmamış ay var:</strong>{' '}
+            {unclosedCos.map(([c, L]) => `${c.name} (${L.map(mName).join(', ')})`).join(' · ')}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="p-4 rounded-[12px] bg-[#1E1E1E] text-white border border-[#333333]">
+            <p className="text-xs text-[#CCCCCC]">Gəlir, {mName(curM)}</p>
+            <p className="text-2xl font-bold text-[#DDF32C] mt-1 font-mono">{money(revTotal(curRev), 'AZN')}</p>
+            <p className="text-[11px] text-[#B5B5B5] mt-1">minimuma tamamlama daxil, ay sonu proqnozu</p>
+          </div>
+          <div className="p-4 rounded-[12px] bg-[#F2F2F7] dark:bg-[#1E1E1E] border border-[#E6E6E6] dark:border-[#333333]">
+            <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">Şirkətlərin balansında</p>
+            <p className="text-2xl font-bold mt-1 font-mono">{money(sumBalancesAZN, 'AZN')}</p>
+            <p className="text-[11px] text-[#737373] mt-1">hələ xərclənməyən avans</p>
+          </div>
+          <div className="p-4 rounded-[12px] bg-[#F2F2F7] dark:bg-[#1E1E1E] border border-[#E6E6E6] dark:border-[#333333]">
+            <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">Kreditlə istifadə</p>
+            <p className="text-2xl font-bold mt-1 font-mono">{money(creditUsedAZN, 'AZN')}</p>
+            <p className="text-[11px] text-[#737373] mt-1">mənfi limit daxilində</p>
+          </div>
+          <div className="p-4 rounded-[12px] bg-[#F2F2F7] dark:bg-[#1E1E1E] border border-[#E6E6E6] dark:border-[#333333]">
+            <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">Bu ay reys (SaaS)</p>
+            <p className="text-2xl font-bold mt-1">{tripsThisMonth}</p>
+            <p className="text-[11px] text-[#737373] mt-1">
+              {lowBalanceCos.length} şirkətdə balans az/bitib · {waitingCos.length} gözləmədə
+            </p>
+          </div>
+        </div>
+
+        {/* Low Balance Companies Alert */}
+        {lowBalanceCos.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+              Balansı az / bitmiş şirkətlər
+            </p>
+            <div className="space-y-1.5">
+              {lowBalanceCos.map((c) => {
+                const [stLabel, stKey] = companyStatus(roadState, c);
+                return (
+                  <div
+                    key={c.id}
+                    className={`p-3 rounded-[10px] flex flex-wrap items-center justify-between gap-2 text-xs ${
+                      stKey === 'bad'
+                        ? 'bg-red-600 text-white'
+                        : 'bg-[#F2F2F7] dark:bg-[#1E1E1E] border border-[#E6E6E6] dark:border-[#333333]'
+                    }`}
+                  >
+                    <span>
+                      <strong>{c.name}</strong> · {stLabel}
+                    </span>
+                    <span className="font-mono">
+                      balans {money(bal(c), c.cur)}
+                      {c.limit ? ` · limit ${money(c.limit, c.cur)}` : ''}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant={stKey === 'bad' ? 'secondary' : 'primary'}
+                      onClick={() => onOpenRoadCompany(c.id)}
+                    >
+                      Aç
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 6-Month Stacked Revenue Bars (Brand Book Palette) */}
+        <div className="space-y-3 pt-2 border-t border-[#E6E6E6] dark:border-[#333333]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold">Aylıq gəlir, AZN (Son 6 ay)</h4>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#666666] dark:text-[#B5B5B5]">
+              <span className="inline-flex items-center gap-1.5">
+                <i className="h-2.5 w-2.5 rounded-xs bg-[#1E1E1E] dark:bg-[#F2F2F2] inline-block" />
+                Reys haqları
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="h-2.5 w-2.5 rounded-xs bg-[#737373] inline-block" />
+                Aktivləşdirmə
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="h-2.5 w-2.5 rounded-xs bg-[#DDF32C] border border-[#1E1E1E]/30 inline-block" />
+                Minimuma tamamlama
+              </span>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {revRows.map((r) => {
+              const total = revTotal(r);
+              return (
+                <div key={r.mm} className="grid grid-cols-[110px_1fr_115px] gap-3 items-center text-xs">
+                  <span className="text-[#666666] dark:text-[#B5B5B5] truncate">{mName(r.mm)}</span>
+                  <div className="h-5 rounded-[6px] bg-[#F2F2F7] dark:bg-[#1E1E1E] overflow-hidden flex">
+                    <span
+                      className="bg-[#1E1E1E] dark:bg-[#F2F2F2] h-full"
+                      style={{ width: `${(r.tr / maxRev) * 100}%` }}
+                    />
+                    <span
+                      className="bg-[#737373] h-full"
+                      style={{ width: `${(r.ac / maxRev) * 100}%` }}
+                    />
+                    <span
+                      className="bg-[#DDF32C] h-full"
+                      style={{ width: `${(r.mn / maxRev) * 100}%` }}
+                    />
+                  </div>
+                  <span className="text-right font-mono font-semibold">
+                    {money(total, 'AZN')}
+                    {r.mm === curM ? ' *' : ''}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[#737373]">
+            * cari ay: minimuma tamamlama ay bağlananda tutulacaq (proqnoz). Balansa gələn ödəniş yalnız xərclənəndə gəlir sayılır.
+          </p>
+        </div>
+      </Card>
+
+      {/* Live Accounts & Platform KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpis.map((item) => (
           <Card
