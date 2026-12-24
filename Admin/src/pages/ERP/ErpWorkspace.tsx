@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
+  BarChart3,
   Building2,
   Calendar,
   Coins,
@@ -73,10 +74,13 @@ import {
   RoadVpnTab,
 } from './RoadSettingsTabs';
 import RoadDocumentModal, { type RoadDocSpec } from './RoadDocumentModal';
+import { LogisticsLeadsTab } from './LogisticsLeadsTab';
+import { LogisticsLandingStatsTab } from './LogisticsLandingStatsTab';
 
 type ErpSectionKey =
   | 'overview'
   | 'requests'
+  | 'landing-stats'
   | 'tenants'
   | 'invoices'
   | 'payments'
@@ -111,8 +115,16 @@ const SECTIONS: {
     key: 'requests',
     path: '/erp/requests',
     title: 'Müraciətlər',
-    description: 'Landing müraciətləri, 2 iş günü cavab SLA nəzarəti, kommersiya təklifi, müqavilə (AZ/EN/RU) və onboarding axını.',
+    description: 'logistics.uyol.app canlı biznes müraciətləri, sürətli ERP_BUSINESS_ADMIN yaradılması, CSV ixracı və Road onboarding axını.',
     icon: Inbox,
+    group: 'core',
+  },
+  {
+    key: 'landing-stats',
+    path: '/erp/landing-stats',
+    title: 'Landing Statistikası',
+    description: 'logistics.uyol.app baxışları, unikal ziyarətçilər, konversiya qıfı, dil/cihaz/bölmə və UTM/referrer analitikası.',
+    icon: BarChart3,
     group: 'core',
   },
   {
@@ -235,6 +247,7 @@ export const ErpWorkspace: React.FC = () => {
   const [activeDoc, setActiveDoc] = useState<{ spec: RoadDocSpec; lang: RoadDocLang } | null>(null);
   const [selectedRoadCompanyId, setSelectedRoadCompanyId] = useState<string | null>(null);
   const [tenantsSubMode, setTenantsSubMode] = useState<'business-admins' | 'road-saas'>('business-admins');
+  const [requestsSubMode, setRequestsSubMode] = useState<'logistics-leads' | 'logistics-stats' | 'road-pipeline'>('logistics-leads');
 
   // Live ERP server data + dynamic Service Discovery Catalog
   const [health, setHealth] = useState<ErpProxyHealthResponse | null>(null);
@@ -490,11 +503,77 @@ export const ErpWorkspace: React.FC = () => {
       )}
 
       {activeSection.key === 'requests' && (
-        <RoadRequestsTab
-          state={roadState}
-          mutate={mutateRoad}
-          onOpenDoc={(spec, lang) => setActiveDoc({ spec, lang: lang || 'az' })}
-          onOpenCompany={openRoadCompany}
+        <div className="space-y-5">
+          {/* Sub-mode switcher inside Müraciətlər */}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setRequestsSubMode('logistics-leads')}
+              className={`px-4 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
+                requestsSubMode === 'logistics-leads'
+                  ? 'bg-[#1E1E1E] text-[#DDF32C] border border-[#1E1E1E]'
+                  : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
+              }`}
+            >
+              logistics.uyol.app Müraciətləri (Canlı)
+            </button>
+            <button
+              type="button"
+              onClick={() => setRequestsSubMode('logistics-stats')}
+              className={`px-4 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
+                requestsSubMode === 'logistics-stats'
+                  ? 'bg-[#1E1E1E] text-[#DDF32C] border border-[#1E1E1E]'
+                  : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
+              }`}
+            >
+              logistics.uyol.app Statistikası
+            </button>
+            <button
+              type="button"
+              onClick={() => setRequestsSubMode('road-pipeline')}
+              className={`px-4 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
+                requestsSubMode === 'road-pipeline'
+                  ? 'bg-[#1E1E1E] text-[#DDF32C] border border-[#1E1E1E]'
+                  : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
+              }`}
+            >
+              Road SaaS Pipeline ({roadState.apps.length})
+            </button>
+          </div>
+
+          {requestsSubMode === 'logistics-leads' && (
+            <LogisticsLeadsTab
+              serviceCatalog={serviceCatalog}
+              onAccountCreated={loadAllData}
+              onOpenConnectAccounts={() => navigate('/admin/accounts')}
+            />
+          )}
+
+          {requestsSubMode === 'logistics-stats' && (
+            <LogisticsLandingStatsTab
+              onOpenLeads={() => setRequestsSubMode('logistics-leads')}
+              onOpenConnectAccounts={() => navigate('/admin/accounts')}
+            />
+          )}
+
+          {requestsSubMode === 'road-pipeline' && (
+            <RoadRequestsTab
+              state={roadState}
+              mutate={mutateRoad}
+              onOpenDoc={(spec, lang) => setActiveDoc({ spec, lang: lang || 'az' })}
+              onOpenCompany={openRoadCompany}
+            />
+          )}
+        </div>
+      )}
+
+      {activeSection.key === 'landing-stats' && (
+        <LogisticsLandingStatsTab
+          onOpenLeads={() => {
+            setRequestsSubMode('logistics-leads');
+            navigate('/erp/requests');
+          }}
+          onOpenConnectAccounts={() => navigate('/admin/accounts')}
         />
       )}
 

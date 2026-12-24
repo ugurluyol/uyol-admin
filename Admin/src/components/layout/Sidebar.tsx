@@ -99,6 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       items: [
         { to: '/erp/overview', label: 'Panel (Ümumi baxış)', icon: LayoutDashboard },
         { to: '/erp/requests', label: 'Müraciətlər', icon: Inbox },
+        { to: '/erp/landing-stats', label: 'Landing Statistikası', icon: BarChart3 },
         { to: '/erp/tenants', label: 'Şirkətlər & Biznes Admin', icon: Building2 },
         { to: '/erp/invoices', label: 'Hesab-faktura və Aktlar', icon: Receipt },
         { to: '/erp/payments', label: 'Ödənişlər', icon: CreditCard },

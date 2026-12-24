@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ResponsiveContainer,
@@ -42,6 +43,7 @@ import {
   formatAzPct,
   formatDurationSec,
 } from '../../utils/analyticsFormat';
+import { LogisticsLandingStatsTab } from '../ERP/LogisticsLandingStatsTab';
 
 const TOOLTIP_STYLE = {
   backgroundColor: '#0f172a',
@@ -86,10 +88,21 @@ const DEVICE_LABELS: Record<string, string> = {
 
 export const LandingAnalytics: React.FC = () => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeLanding = searchParams.get('source') === 'logistics' ? 'logistics' : 'uyol';
+
+  const setActiveLanding = (next: 'uyol' | 'logistics') => {
+    const p = new URLSearchParams(searchParams);
+    if (next === 'logistics') p.set('source', 'logistics');
+    else p.delete('source');
+    setSearchParams(p, { replace: true });
+  };
+
   const [filters, updateFilters, apiParams] = useUrlAnalyticsFilters('30d', 'day');
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const qOpts = { retry: 1, staleTime: 30_000 };
+  const qOpts = { retry: 1, staleTime: 30_000, enabled: activeLanding === 'uyol' };
 
   const summaryQ = useQuery({
     queryKey: ['landing-summary', apiParams.from, apiParams.to, refreshTick],
@@ -137,6 +150,7 @@ export const LandingAnalytics: React.FC = () => {
     queryFn: () => statsApi.getLandingRealtime(),
     refetchInterval: 30_000,
     retry: 1,
+    enabled: activeLanding === 'uyol',
   });
 
   const handleRefresh = () => {
@@ -208,6 +222,39 @@ export const LandingAnalytics: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-10">
+      {/* Site Switcher: uyol.app vs logistics.uyol.app */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveLanding('uyol')}
+          className={`px-4 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
+            activeLanding === 'uyol'
+              ? 'bg-[#1E1E1E] text-[#DDF32C] border border-[#1E1E1E]'
+              : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
+          }`}
+        >
+          uyol.app (Əsas Platforma)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveLanding('logistics')}
+          className={`px-4 py-2 rounded-[10px] text-xs font-semibold transition-colors ${
+            activeLanding === 'logistics'
+              ? 'bg-[#1E1E1E] text-[#DDF32C] border border-[#1E1E1E]'
+              : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
+          }`}
+        >
+          logistics.uyol.app (U YOL Logistics ERP)
+        </button>
+      </div>
+
+      {activeLanding === 'logistics' ? (
+        <LogisticsLandingStatsTab
+          onOpenLeads={() => navigate('/erp/requests')}
+          onOpenConnectAccounts={() => navigate('/admin/accounts')}
+        />
+      ) : (
+      <>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -603,6 +650,8 @@ export const LandingAnalytics: React.FC = () => {
           “<strong>Vebsayt Analitikası:</strong> uyol.app saytının keyfiyyətini yaxşılaşdırmaq üçün üçüncü tərəf cookie-ləri və reklam izləyiciləri olmadan, yalnız öz serverlərimizdə işləyən məxfilik-yönümlü analitikadan istifadə edirik. Xam IP ünvanı saxlanılmır; unikal ziyarətçilər yalnız hər gün yenilənən anonim hash vasitəsilə hesablanır. Yalnız baxılan səhifə, cihaz növü, təxmini ölkə/şəhər, brauzer dili və tətbiq mağazası keçid klikləri ümumiləşdirilmiş statistika məqsədilə toplanır.”
         </p>
       </Card>
+      </>
+      )}
     </div>
   );
 };
