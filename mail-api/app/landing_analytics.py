@@ -32,46 +32,9 @@ logger = logging.getLogger("uyol-landing-analytics")
 
 ALLOWED_ORIGINS = {
     o.strip().rstrip("/")
-    for o in os.getenv(
-        "LANDING_CORS_ORIGINS",
-        "https://uyol.app,https://www.uyol.app,https://logistics.uyol.app",
-    ).split(",")
+    for o in os.getenv("LANDING_CORS_ORIGINS", "https://uyol.app,https://www.uyol.app").split(",")
     if o.strip()
 }
-
-
-def normalize_site_host(raw: Optional[str] = None, origin: Optional[str] = None) -> str:
-    """Normalize site host to canonical domain (uyol.app | logistics.uyol.app)."""
-    candidate = (raw or "").strip().lower()
-    if not candidate and origin:
-        try:
-            candidate = (urlparse(origin).hostname or "").strip().lower()
-        except Exception:
-            candidate = ""
-    if "://" in candidate:
-        try:
-            candidate = (urlparse(candidate).hostname or "").strip().lower()
-        except Exception:
-            pass
-    candidate = candidate.split(":")[0].strip(".")
-    if candidate.startswith("www."):
-        candidate = candidate[4:]
-    if candidate == "logistics.uyol.app":
-        return "logistics.uyol.app"
-    if candidate in ("uyol.app", ""):
-        return "uyol.app"
-    return candidate[:120]
-
-
-def add_business_days_baku(days: int = 2, now_utc: Optional[datetime] = None) -> str:
-    """Compute YYYY-MM-DD N business days ahead in Asia/Baku timezone."""
-    dt = (now_utc or datetime.now(timezone.utc)).astimezone(BAKU_TZ).date()
-    added = 0
-    while added < days:
-        dt = dt + timedelta(days=1)
-        if dt.weekday() < 5:
-            added += 1
-    return dt.isoformat()
 ANALYTICS_SALT_SECRET = os.getenv("ANALYTICS_SALT_SECRET", "uyol-privacy-analytics-salt-2026")
 GEOIP_DB_PATH = os.getenv("GEOIP_DB_PATH", "")
 VERIFY_BOT_RDNS = os.getenv("VERIFY_BOT_RDNS", "false").lower() == "true"
@@ -394,7 +357,6 @@ class RateLimiter:
 
 
 collect_limiter = RateLimiter(max_requests=60, window_seconds=60)
-application_limiter = RateLimiter(max_requests=10, window_seconds=60)
 
 
 # ---------------------------------------------------------------------------
@@ -410,7 +372,6 @@ def ensure_landing_analytics_table() -> None:
                 CREATE TABLE IF NOT EXISTS landing_analytics_events (
                     id BIGSERIAL PRIMARY KEY,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    site_host VARCHAR(120) NOT NULL DEFAULT 'uyol.app',
                     visitor_hash VARCHAR(64) NOT NULL,
                     session_hash VARCHAR(64),
                     event_type VARCHAR(32) NOT NULL,
@@ -436,51 +397,22 @@ def ensure_landing_analytics_table() -> None:
                     has_interaction BOOLEAN NOT NULL DEFAULT FALSE,
                     store_target VARCHAR(32)
                 );
-                ALTER TABLE landing_analytics_events
-                    ADD COLUMN IF NOT EXISTS site_host VARCHAR(120) NOT NULL DEFAULT 'uyol.app';
                 CREATE INDEX IF NOT EXISTS idx_lae_created_at ON landing_analytics_events (created_at DESC);
-                CREATE INDEX IF NOT EXISTS idx_lae_site_host ON landing_analytics_events (site_host, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_lae_visitor_type ON landing_analytics_events (visitor_type, created_at);
                 CREATE INDEX IF NOT EXISTS idx_lae_visitor_hash ON landing_analytics_events (visitor_hash, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_lae_event_type ON landing_analytics_events (event_type, created_at);
                 CREATE INDEX IF NOT EXISTS idx_lae_country ON landing_analytics_events (country_code, created_at);
-
-                CREATE TABLE IF NOT EXISTS logistics_landing_applications (
-                    id BIGSERIAL PRIMARY KEY,
-                    app_code VARCHAR(32) UNIQUE NOT NULL,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    company VARCHAR(160) NOT NULL,
-                    email VARCHAR(180) NOT NULL,
-                    phone VARCHAR(40) NOT NULL,
-                    trips INTEGER NOT NULL DEFAULT 1,
-                    lang VARCHAR(8) NOT NULL DEFAULT 'AZ',
-                    status VARCHAR(24) NOT NULL DEFAULT 'new',
-                    due_date DATE NOT NULL,
-                    note TEXT NOT NULL DEFAULT '',
-                    referrer_domain VARCHAR(255),
-                    utm_source VARCHAR(120),
-                    utm_medium VARCHAR(120),
-                    utm_campaign VARCHAR(120),
-                    country_code VARCHAR(8),
-                    city VARCHAR(120),
-                    visitor_hash VARCHAR(64),
-                    linked_company_id VARCHAR(64)
-                );
-                CREATE INDEX IF NOT EXISTS idx_lla_created_at ON logistics_landing_applications (created_at DESC);
-                CREATE INDEX IF NOT EXISTS idx_lla_status ON logistics_landing_applications (status, created_at DESC);
                 """
             )
 
 
 # ---------------------------------------------------------------------------
-# Pydantic Models for Public Collection & Logistics Applications
+# Pydantic Models for Public Collection
 # ---------------------------------------------------------------------------
 
 
 class CollectEventPayload(BaseModel):
     event: str = Field(default="pageview", pattern="^(pageview|engagement|store_click)$")
-    site: Optional[str] = Field(default=None, max_length=120)
     path: str = Field(default="/", max_length=512)
     referrer: Optional[str] = Field(default=None, max_length=1024)
     utmSource: Optional[str] = Field(default=None, max_length=120)
@@ -491,26 +423,6 @@ class CollectEventPayload(BaseModel):
     scrollDepth: Optional[int] = Field(default=None, ge=0, le=100)
     hasInteraction: bool = Field(default=False)
     storeTarget: Optional[str] = Field(default=None, max_length=32)
-
-
-class LogisticsApplicationPayload(BaseModel):
-    company: str = Field(..., min_length=1, max_length=160)
-    email: str = Field(..., min_length=4, max_length=180)
-    phone: str = Field(..., min_length=7, max_length=40)
-    trips: int = Field(..., ge=1, le=999999)
-    lang: str = Field(default="AZ", max_length=8)
-    at: Optional[str] = Field(default=None, max_length=64)
-    referrer: Optional[str] = Field(default=None, max_length=1024)
-    utmSource: Optional[str] = Field(default=None, max_length=120)
-    utmMedium: Optional[str] = Field(default=None, max_length=120)
-    utmCampaign: Optional[str] = Field(default=None, max_length=120)
-    website: Optional[str] = Field(default="", max_length=120)
-
-
-class LogisticsApplicationUpdatePayload(BaseModel):
-    status: Optional[str] = Field(default=None, pattern="^(new|call|offer|sign|inv|active|lost)$")
-    note: Optional[str] = Field(default=None, max_length=4000)
-    linkedCompanyId: Optional[str] = Field(default=None, max_length=64)
 
 
 def _extract_client_ip(request: Request) -> str:
@@ -531,28 +443,14 @@ def _extract_client_ip(request: Request) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _site_filter_sql(site: Optional[str]) -> Tuple[str, Tuple[Any, ...]]:
-    s = (site or "").strip().lower()
-    if not s or s == "all":
-        return ("", ())
-    return (" AND site_host = %s ", (normalize_site_host(s),))
-
-
-def compute_landing_summary(
-    start_utc: datetime,
-    end_utc: datetime,
-    prev_start: datetime,
-    prev_end: datetime,
-    site: Optional[str] = None,
-) -> Dict[str, Any]:
-    site_sql, site_args = _site_filter_sql(site)
+def compute_landing_summary(start_utc: datetime, end_utc: datetime, prev_start: datetime, prev_end: datetime) -> Dict[str, Any]:
     with get_conn() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             def period_stats(p_s: datetime, p_e: datetime) -> Dict[str, Any]:
                 s_tz = p_s.replace(tzinfo=timezone.utc)
                 e_tz = p_e.replace(tzinfo=timezone.utc)
                 cur.execute(
-                    f"""
+                    """
                     SELECT
                         COUNT(*) FILTER (WHERE event_type IN ('server_hit', 'pageview')) AS total_views,
                         COUNT(DISTINCT visitor_hash) FILTER (WHERE event_type IN ('server_hit', 'pageview')) AS unique_visitors,
@@ -561,13 +459,11 @@ def compute_landing_summary(
                         COUNT(*) FILTER (WHERE event_type = 'store_click') AS store_clicks,
                         COUNT(*) FILTER (WHERE event_type = 'store_click' AND store_target IN ('app_store', 'driver_app_store')) AS app_store_clicks,
                         COUNT(*) FILTER (WHERE event_type = 'store_click' AND store_target IN ('google_play', 'driver_google_play')) AS google_play_clicks,
-                        COUNT(*) FILTER (WHERE event_type = 'store_click' AND store_target = 'login_click') AS login_clicks,
-                        COUNT(*) FILTER (WHERE event_type = 'store_click' AND store_target = 'application_submit') AS app_submits,
                         COALESCE(AVG(duration_sec) FILTER (WHERE event_type = 'engagement' AND duration_sec > 0), 0) AS avg_duration
                     FROM landing_analytics_events
-                    WHERE created_at BETWEEN %s AND %s {site_sql}
+                    WHERE created_at BETWEEN %s AND %s
                     """,
-                    (s_tz, e_tz, *site_args),
+                    (s_tz, e_tz),
                 )
                 r = cur.fetchone() or {}
                 human_v = int(r.get("human_views") or 0)
@@ -581,8 +477,6 @@ def compute_landing_summary(
                     "storeClicks": clicks,
                     "appStoreClicks": int(r.get("app_store_clicks") or 0),
                     "googlePlayClicks": int(r.get("google_play_clicks") or 0),
-                    "loginClicks": int(r.get("login_clicks") or 0),
-                    "applicationSubmits": int(r.get("app_submits") or 0),
                     "conversionRatePct": round((clicks / human_v) * 100, 2) if human_v else 0.0,
                 }
 
@@ -607,23 +501,17 @@ def compute_landing_summary(
                         **card("storeClicks"),
                         "appStore": curr["appStoreClicks"],
                         "googlePlay": curr["googlePlayClicks"],
-                        "loginClicks": curr["loginClicks"],
-                        "applicationSubmits": curr["applicationSubmits"],
                     },
                 },
                 "conversionRatePct": curr["conversionRatePct"],
                 "previousConversionRatePct": prev["conversionRatePct"],
-                "site": site or "all",
                 "total": curr["pageviews"],
                 "previousPeriodTotal": prev["pageviews"],
                 "updatedAt": datetime.now(BAKU_TZ).isoformat(),
             }
 
 
-def compute_landing_timeseries(
-    start_utc: datetime, end_utc: datetime, group_by: str, site: Optional[str] = None
-) -> Dict[str, Any]:
-    site_sql, site_args = _site_filter_sql(site)
+def compute_landing_timeseries(start_utc: datetime, end_utc: datetime, group_by: str) -> Dict[str, Any]:
     buckets = generate_buckets(start_utc, end_utc, group_by)
     labels = [format_bucket_label(b, group_by) for b in buckets]
     keys = [bucket_key_str(b, group_by) for b in buckets]
@@ -640,10 +528,10 @@ def compute_landing_timeseries(
                        COUNT(*) FILTER (WHERE visitor_type = 'unknown') AS unknown
                 FROM landing_analytics_events
                 WHERE event_type IN ('server_hit', 'pageview')
-                  AND created_at BETWEEN %s AND %s {site_sql}
+                  AND created_at BETWEEN %s AND %s
                 GROUP BY 1 ORDER BY 1
                 """,
-                (start_utc.replace(tzinfo=timezone.utc), end_utc.replace(tzinfo=timezone.utc), *site_args),
+                (start_utc.replace(tzinfo=timezone.utc), end_utc.replace(tzinfo=timezone.utc)),
             )
             by_k = {bucket_key_str(r["bucket"], group_by): r for r in cur.fetchall() if r["bucket"]}
             points = [
@@ -667,23 +555,22 @@ def compute_landing_timeseries(
             }
 
 
-def compute_landing_geo(start_utc: datetime, end_utc: datetime, site: Optional[str] = None) -> Dict[str, Any]:
-    site_sql, site_args = _site_filter_sql(site)
+def compute_landing_geo(start_utc: datetime, end_utc: datetime) -> Dict[str, Any]:
     s_tz = start_utc.replace(tzinfo=timezone.utc)
     e_tz = end_utc.replace(tzinfo=timezone.utc)
     with get_conn() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
-                f"""
+                """
                 SELECT COALESCE(NULLIF(country_code, ''), 'UNKNOWN') AS code,
                        COUNT(*) AS views,
                        COUNT(DISTINCT visitor_hash) AS unique_visitors
                 FROM landing_analytics_events
                 WHERE event_type IN ('server_hit', 'pageview')
-                  AND created_at BETWEEN %s AND %s {site_sql}
+                  AND created_at BETWEEN %s AND %s
                 GROUP BY 1 ORDER BY views DESC LIMIT 30
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             countries = [
                 {"code": r["code"], "views": int(r["views"]), "uniqueVisitors": int(r["unique_visitors"])}
@@ -691,17 +578,17 @@ def compute_landing_geo(start_utc: datetime, end_utc: datetime, site: Optional[s
             ]
 
             cur.execute(
-                f"""
+                """
                 SELECT COALESCE(NULLIF(city, ''), 'Naməlum') AS city,
                        COALESCE(NULLIF(country_code, ''), 'UNKNOWN') AS country,
                        COUNT(*) AS views,
                        COUNT(DISTINCT visitor_hash) AS unique_visitors
                 FROM landing_analytics_events
                 WHERE event_type IN ('server_hit', 'pageview')
-                  AND created_at BETWEEN %s AND %s {site_sql}
+                  AND created_at BETWEEN %s AND %s
                 GROUP BY 1, 2 ORDER BY views DESC LIMIT 15
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             cities = [
                 {"city": r["city"], "country": r["country"], "views": int(r["views"]), "uniqueVisitors": int(r["unique_visitors"])}
@@ -709,17 +596,17 @@ def compute_landing_geo(start_utc: datetime, end_utc: datetime, site: Optional[s
             ]
 
             cur.execute(
-                f"""
+                """
                 SELECT COALESCE(NULLIF(region, ''), 'Naməlum') AS region,
                        COUNT(*) AS views,
                        COUNT(DISTINCT visitor_hash) AS unique_visitors
                 FROM landing_analytics_events
                 WHERE event_type IN ('server_hit', 'pageview')
                   AND country_code = 'AZ'
-                  AND created_at BETWEEN %s AND %s {site_sql}
+                  AND created_at BETWEEN %s AND %s
                 GROUP BY 1 ORDER BY views DESC LIMIT 25
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             az_regions = [
                 {"region": r["region"], "views": int(r["views"]), "uniqueVisitors": int(r["unique_visitors"])}
@@ -739,21 +626,20 @@ def compute_landing_geo(start_utc: datetime, end_utc: datetime, site: Optional[s
             }
 
 
-def compute_landing_breakdown(start_utc: datetime, end_utc: datetime, site: Optional[str] = None) -> Dict[str, Any]:
-    site_sql, site_args = _site_filter_sql(site)
+def compute_landing_breakdown(start_utc: datetime, end_utc: datetime) -> Dict[str, Any]:
     s_tz = start_utc.replace(tzinfo=timezone.utc)
     e_tz = end_utc.replace(tzinfo=timezone.utc)
     with get_conn() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             # 1. Traffic types
             cur.execute(
-                f"""
+                """
                 SELECT visitor_type, COUNT(*) AS cnt
                 FROM landing_analytics_events
-                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s {site_sql}
+                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s
                 GROUP BY 1 ORDER BY cnt DESC
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             t_map = {r["visitor_type"]: int(r["cnt"]) for r in cur.fetchall()}
             traffic_types = [
@@ -766,15 +652,15 @@ def compute_landing_breakdown(start_utc: datetime, end_utc: datetime, site: Opti
 
             # 2. Top bot / AI agent names
             cur.execute(
-                f"""
+                """
                 SELECT bot_name, visitor_type, COUNT(*) AS cnt
                 FROM landing_analytics_events
                 WHERE event_type IN ('server_hit', 'pageview')
                   AND bot_name IS NOT NULL
-                  AND created_at BETWEEN %s AND %s {site_sql}
+                  AND created_at BETWEEN %s AND %s
                 GROUP BY 1, 2 ORDER BY cnt DESC LIMIT 12
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             top_bots = [
                 {"name": r["bot_name"], "type": r["visitor_type"], "value": int(r["cnt"])}
@@ -783,16 +669,16 @@ def compute_landing_breakdown(start_utc: datetime, end_utc: datetime, site: Opti
 
             # 3. Traffic sources (UTM or referrer)
             cur.execute(
-                f"""
+                """
                 SELECT COALESCE(NULLIF(utm_source, ''), NULLIF(referrer_domain, ''), 'Birbaşa') AS source,
                        COALESCE(utm_medium, '') AS medium,
                        COALESCE(utm_campaign, '') AS campaign,
                        COUNT(*) AS views
                 FROM landing_analytics_events
-                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s {site_sql}
+                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s
                 GROUP BY 1, 2, 3 ORDER BY views DESC LIMIT 12
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             sources = [
                 {
@@ -813,10 +699,10 @@ def compute_landing_breakdown(start_utc: datetime, end_utc: datetime, site: Opti
                     FROM landing_analytics_events
                     WHERE event_type IN ('server_hit', 'pageview')
                       AND visitor_type IN ('human', 'unknown')
-                      AND created_at BETWEEN %s AND %s {site_sql}
+                      AND created_at BETWEEN %s AND %s
                     GROUP BY 1 ORDER BY cnt DESC LIMIT %s
                     """,
-                    (s_tz, e_tz, *site_args, limit),
+                    (s_tz, e_tz, limit),
                 )
                 return [{"label": r["label"], "value": int(r["cnt"])} for r in cur.fetchall()]
 
@@ -826,15 +712,15 @@ def compute_landing_breakdown(start_utc: datetime, end_utc: datetime, site: Opti
 
             # 5. Top Pages
             cur.execute(
-                f"""
+                """
                 SELECT path AS label,
                        COUNT(*) AS views,
                        COUNT(DISTINCT visitor_hash) AS unique_visitors
                 FROM landing_analytics_events
-                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s {site_sql}
+                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s
                 GROUP BY 1 ORDER BY views DESC LIMIT 12
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             top_pages = [
                 {"path": r["label"], "views": int(r["views"]), "uniqueVisitors": int(r["unique_visitors"])}
@@ -843,34 +729,31 @@ def compute_landing_breakdown(start_utc: datetime, end_utc: datetime, site: Opti
 
             # 6. Languages
             cur.execute(
-                f"""
+                """
                 SELECT COALESCE(NULLIF(language, ''), 'Naməlum') AS label, COUNT(*) AS cnt
                 FROM landing_analytics_events
-                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s {site_sql}
+                WHERE event_type IN ('server_hit', 'pageview') AND created_at BETWEEN %s AND %s
                 GROUP BY 1 ORDER BY cnt DESC LIMIT 10
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             languages = [{"label": r["label"], "value": int(r["cnt"])} for r in cur.fetchall()]
 
-            # 7. Store & CTA clicks breakdown
+            # 7. Store clicks breakdown & conversion
             cur.execute(
-                f"""
+                """
                 SELECT COALESCE(store_target, 'other') AS target, COUNT(*) AS cnt
                 FROM landing_analytics_events
-                WHERE event_type = 'store_click' AND created_at BETWEEN %s AND %s {site_sql}
+                WHERE event_type = 'store_click' AND created_at BETWEEN %s AND %s
                 GROUP BY 1 ORDER BY cnt DESC
                 """,
-                (s_tz, e_tz, *site_args),
+                (s_tz, e_tz),
             )
             store_label = {
                 "app_store": "App Store (İstifadəçi)",
                 "google_play": "Google Play (İstifadəçi)",
                 "driver_app_store": "App Store (Sürücü)",
                 "driver_google_play": "Google Play (Sürücü)",
-                "login_click": "Daxil ol düyməsi (Logistics)",
-                "apply_click": "Müraciət et düyməsi (Logistics)",
-                "application_submit": "Göndərilən müraciət (Logistics)",
             }
             store_clicks = [
                 {"key": r["target"], "label": store_label.get(r["target"], r["target"]), "value": int(r["cnt"])}
@@ -896,31 +779,30 @@ def compute_landing_breakdown(start_utc: datetime, end_utc: datetime, site: Opti
             }
 
 
-def compute_landing_realtime(site: Optional[str] = None) -> Dict[str, Any]:
-    site_sql, site_args = _site_filter_sql(site)
+def compute_landing_realtime() -> Dict[str, Any]:
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=30)
     with get_conn() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
-                f"""
+                """
                 SELECT
                     COUNT(DISTINCT visitor_hash) AS active_all,
                     COUNT(DISTINCT visitor_hash) FILTER (WHERE visitor_type = 'human') AS active_humans,
                     COUNT(DISTINCT visitor_hash) FILTER (WHERE visitor_type IN ('verified_bot', 'ai_agent', 'other_bot')) AS active_bots
                 FROM landing_analytics_events
-                WHERE created_at >= %s {site_sql}
+                WHERE created_at >= %s
                 """,
-                (cutoff, *site_args),
+                (cutoff,),
             )
             r = cur.fetchone() or {}
             cur.execute(
-                f"""
+                """
                 SELECT path, COUNT(DISTINCT visitor_hash) AS visitors
                 FROM landing_analytics_events
-                WHERE created_at >= %s AND event_type IN ('server_hit', 'pageview') {site_sql}
+                WHERE created_at >= %s AND event_type IN ('server_hit', 'pageview')
                 GROUP BY path ORDER BY visitors DESC LIMIT 8
                 """,
-                (cutoff, *site_args),
+                (cutoff,),
             )
             active_pages = [{"path": x["path"], "visitors": int(x["visitors"])} for x in cur.fetchall()]
             return {
@@ -929,7 +811,6 @@ def compute_landing_realtime(site: Optional[str] = None) -> Dict[str, Any]:
                 "activeHumans": int(r.get("active_humans") or 0),
                 "activeBots": int(r.get("active_bots") or 0),
                 "activePages": active_pages,
-                "site": site or "all",
                 "updatedAt": datetime.now(BAKU_TZ).isoformat(),
             }
 
@@ -959,14 +840,10 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
     @router.api_route("/public/analytics/server-hit", methods=["GET", "POST", "HEAD"], status_code=204)
     async def collect_server_hit(request: Request):
         """
-        Internal Nginx mirror receiver for uyol.app & logistics.uyol.app HTML requests.
+        Internal Nginx mirror receiver for uyol.app HTML requests.
         Captures ALL visitors including non-JS bots and AI crawlers without adding latency.
         """
         orig_uri = request.headers.get("x-original-uri") or "/"
-        site_host = normalize_site_host(
-            request.headers.get("x-original-host") or request.headers.get("x-site-host"),
-            request.headers.get("origin"),
-        )
         ua = request.headers.get("x-original-ua") or request.headers.get("user-agent") or ""
         referrer = request.headers.get("x-original-referer") or ""
         lang = parse_primary_language(request.headers.get("x-original-lang"))
@@ -996,26 +873,25 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
                         """
                         SELECT 1 FROM landing_analytics_events
                         WHERE visitor_hash = %s
-                          AND site_host = %s
                           AND path = %s
                           AND event_type = 'server_hit'
                           AND created_at >= NOW() - INTERVAL '2 seconds'
                         LIMIT 1
                         """,
-                        (vhash, site_host, clean_path),
+                        (vhash, clean_path),
                     )
                     if cur.fetchone():
                         return Response(status_code=204)
                     cur.execute(
                         """
                         INSERT INTO landing_analytics_events (
-                            site_host, visitor_hash, event_type, path, referrer, referrer_domain,
+                            visitor_hash, event_type, path, referrer, referrer_domain,
                             utm_source, utm_medium, utm_campaign, user_agent,
                             visitor_type, bot_name, confidence,
                             country_code, city, region,
                             device_type, os_name, browser_name, language
                         ) VALUES (
-                            %s, %s, 'server_hit', %s, %s, %s,
+                            %s, 'server_hit', %s, %s, %s,
                             %s, %s, %s, %s,
                             %s, %s, %s,
                             %s, %s, %s,
@@ -1023,7 +899,7 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
                         )
                         """,
                         (
-                            site_host, vhash, clean_path, referrer[:1000] if referrer else None, ref_domain,
+                            vhash, clean_path, referrer[:1000] if referrer else None, ref_domain,
                             utm_s, utm_m, utm_c, ua[:1000],
                             vtype, bot_name, conf,
                             country, city, region,
@@ -1042,14 +918,13 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
         origin: Optional[str] = Header(default=None),
     ):
         """
-        Privacy-first public collector for uyol.app & logistics.uyol.app (<2KB script).
-        Strict CORS, rate-limited, no cookies, no raw IP stored, returns 204.
+        Privacy-first public collector for uyol.app (<2KB script).
+        Strict CORS (uyol.app only), rate-limited, no cookies, no raw IP stored, returns 204.
         """
         headers = _cors_headers(origin)
         if origin and origin.rstrip("/") not in ALLOWED_ORIGINS:
             raise HTTPException(status_code=403, detail="Origin not allowed")
 
-        site_host = normalize_site_host(payload.site, origin)
         ua = request.headers.get("user-agent") or ""
         ip = _extract_client_ip(request)
         vhash = daily_visitor_hash(ip, ua)
@@ -1095,7 +970,6 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
                             WHERE id = (
                                 SELECT id FROM landing_analytics_events
                                 WHERE visitor_hash = %s
-                                  AND site_host = %s
                                   AND path = %s
                                   AND event_type = 'server_hit'
                                   AND created_at >= NOW() - INTERVAL '20 seconds'
@@ -1108,7 +982,7 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
                                 payload.referrer, ref_domain, ref_domain,
                                 utm_source, utm_medium, utm_campaign,
                                 payload.hasInteraction,
-                                vhash, site_host, clean_path,
+                                vhash, clean_path,
                             ),
                         )
                         upgraded = cur.fetchone()
@@ -1118,14 +992,14 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
                     cur.execute(
                         """
                         INSERT INTO landing_analytics_events (
-                            site_host, visitor_hash, session_hash, event_type, path,
+                            visitor_hash, session_hash, event_type, path,
                             referrer, referrer_domain, utm_source, utm_medium, utm_campaign,
                             user_agent, visitor_type, bot_name, confidence,
                             country_code, city, region,
                             device_type, os_name, browser_name, language,
                             duration_sec, scroll_depth, has_interaction, store_target
                         ) VALUES (
-                            %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s,
                             %s, %s, %s, %s, %s,
                             %s, %s, %s, %s,
                             %s, %s, %s,
@@ -1134,7 +1008,7 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
                         )
                         """,
                         (
-                            site_host, vhash, payload.sessionId, payload.event, clean_path,
+                            vhash, payload.sessionId, payload.event, clean_path,
                             payload.referrer, ref_domain, utm_source, utm_medium, utm_campaign,
                             ua[:1000], vtype, bot_name, conf,
                             country, city, region,
@@ -1147,216 +1021,18 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
 
         return Response(status_code=204, headers=headers)
 
-    # -----------------------------------------------------------------------
-    # Public & Admin Logistics Landing Applications (logistics.uyol.app -> admin.uyol.app)
-    # -----------------------------------------------------------------------
-
-    @router.options("/public/logistics/applications")
-    async def logistics_app_options(origin: Optional[str] = Header(default=None)):
-        return Response(status_code=204, headers=_cors_headers(origin))
-
-    @router.post("/public/logistics/applications", status_code=201)
-    async def submit_logistics_application(
-        payload: LogisticsApplicationPayload,
-        request: Request,
-        response: Response,
-        origin: Optional[str] = Header(default=None),
-    ):
-        """Public endpoint receiving B2B onboarding applications from logistics.uyol.app."""
-        cors_hdrs = _cors_headers(origin)
-        for k, v in cors_hdrs.items():
-            response.headers[k] = v
-
-        if origin and origin.rstrip("/") not in ALLOWED_ORIGINS:
-            raise HTTPException(status_code=403, detail="Origin not allowed")
-
-        # Honeypot silent accept for bots
-        if (payload.website or "").strip():
-            return {"ok": True, "appCode": "APP-OK"}
-
-        company = re.sub(r"\s+", " ", payload.company).strip()
-        email = payload.email.strip()
-        phone = payload.phone.strip()
-        digits = re.sub(r"\D", "", phone)
-        if not company or not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$", email):
-            raise HTTPException(status_code=422, detail="Şirkət adı və ya e-poçt ünvanı yanlışdır.")
-        if not re.match(r"^\+?[\d\s().-]+$", phone) or len(digits) < 9 or len(digits) > 15:
-            raise HTTPException(status_code=422, detail="Telefon nömrəsi ölkə kodu ilə daxil edilməlidir.")
-
-        ua = request.headers.get("user-agent") or ""
-        ip = _extract_client_ip(request)
-        vhash = daily_visitor_hash(ip, ua)
-        if not application_limiter.allow(vhash):
-            raise HTTPException(status_code=429, detail="Çox sayda sorğu göndərildi. Bir dəqiqə sonra yenidən cəhd edin.")
-
-        country, city, _region = resolve_geo(
-            ip,
-            request.headers.get("cf-ipcountry") or request.headers.get("x-cf-country"),
-            request.headers.get("cf-ipcity") or request.headers.get("x-cf-city"),
-            request.headers.get("cf-region") or request.headers.get("x-cf-region"),
-        )
-        ref_domain = parse_referrer_domain(payload.referrer)
-        due_date = add_business_days_baku(2)
-        lang_code = re.sub(r"[^A-Za-z]", "", (payload.lang or "AZ")).upper()[:8] or "AZ"
-        app_code = f"L-{datetime.now(BAKU_TZ).strftime('%y%m%d')}-{int(time.time() * 1000) % 10000:04d}"
-
-        with get_conn() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(
-                    """
-                    INSERT INTO logistics_landing_applications (
-                        app_code, company, email, phone, trips, lang, status, due_date,
-                        referrer_domain, utm_source, utm_medium, utm_campaign,
-                        country_code, city, visitor_hash
-                    ) VALUES (
-                        %s, %s, %s, %s, %s, %s, 'new', %s,
-                        %s, %s, %s, %s,
-                        %s, %s, %s
-                    )
-                    RETURNING id, app_code, due_date, created_at
-                    """,
-                    (
-                        app_code, company[:160], email[:180], phone[:40], int(payload.trips), lang_code, due_date,
-                        ref_domain, payload.utmSource, payload.utmMedium, payload.utmCampaign,
-                        country, city, vhash,
-                    ),
-                )
-                row = cur.fetchone()
-
-        return {
-            "ok": True,
-            "id": int(row["id"]),
-            "appCode": row["app_code"],
-            "dueDate": str(row["due_date"]),
-            "createdAt": row["created_at"].isoformat() if row["created_at"] else datetime.now(BAKU_TZ).isoformat(),
-        }
-
-    @router.get("/admin/logistics/applications")
-    async def list_logistics_applications(
-        status: Optional[str] = Query(default=None),
-        limit: int = Query(default=200, ge=1, le=500),
-        _admin=Depends(get_current_admin_dep),
-    ):
-        with get_conn() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                if status and status != "all":
-                    cur.execute(
-                        """
-                        SELECT * FROM logistics_landing_applications
-                        WHERE status = %s
-                        ORDER BY created_at DESC LIMIT %s
-                        """,
-                        (status, limit),
-                    )
-                else:
-                    cur.execute(
-                        """
-                        SELECT * FROM logistics_landing_applications
-                        ORDER BY created_at DESC LIMIT %s
-                        """,
-                        (limit,),
-                    )
-                rows = cur.fetchall()
-
-                cur.execute(
-                    """
-                    SELECT status, COUNT(*) AS cnt
-                    FROM logistics_landing_applications
-                    GROUP BY status
-                    """
-                )
-                stage_counts = {r["status"]: int(r["cnt"]) for r in cur.fetchall()}
-
-        items = [
-            {
-                "id": f"live_{r['id']}",
-                "dbId": int(r["id"]),
-                "appCode": r["app_code"],
-                "co": r["company"],
-                "company": r["company"],
-                "email": r["email"],
-                "phone": r["phone"],
-                "trips": int(r["trips"]),
-                "lang": r["lang"],
-                "st": r["status"],
-                "status": r["status"],
-                "at": r["created_at"].astimezone(BAKU_TZ).strftime("%Y-%m-%d") if r["created_at"] else "",
-                "createdAt": r["created_at"].isoformat() if r["created_at"] else "",
-                "due": str(r["due_date"]),
-                "note": r["note"] or "",
-                "referrerDomain": r["referrer_domain"] or "Birbaşa",
-                "utmSource": r["utm_source"] or "",
-                "utmMedium": r["utm_medium"] or "",
-                "utmCampaign": r["utm_campaign"] or "",
-                "countryCode": r["country_code"] or "UNKNOWN",
-                "city": r["city"] or "Naməlum",
-                "linkedCompanyId": r["linked_company_id"] or None,
-                "source": "live_landing",
-            }
-            for r in rows
-        ]
-        return {
-            "items": items,
-            "stageCounts": stage_counts,
-            "total": sum(stage_counts.values()),
-        }
-
-    @router.patch("/admin/logistics/applications/{app_id}")
-    async def update_logistics_application(
-        app_id: int,
-        payload: LogisticsApplicationUpdatePayload,
-        _admin=Depends(get_current_admin_dep),
-    ):
-        sets: List[str] = ["updated_at = NOW()"]
-        vals: List[Any] = []
-        if payload.status is not None:
-            sets.append("status = %s")
-            vals.append(payload.status)
-        if payload.note is not None:
-            sets.append("note = %s")
-            vals.append(payload.note)
-        if payload.linkedCompanyId is not None:
-            sets.append("linked_company_id = %s")
-            vals.append(payload.linkedCompanyId or None)
-
-        vals.append(app_id)
-        with get_conn() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(
-                    f"""
-                    UPDATE logistics_landing_applications
-                    SET {', '.join(sets)}
-                    WHERE id = %s
-                    RETURNING id, app_code, status, note, linked_company_id, updated_at
-                    """,
-                    tuple(vals),
-                )
-                row = cur.fetchone()
-                if not row:
-                    raise HTTPException(status_code=404, detail="Müraciət tapılmadı.")
-        return {
-            "ok": True,
-            "dbId": int(row["id"]),
-            "appCode": row["app_code"],
-            "status": row["status"],
-            "note": row["note"] or "",
-            "linkedCompanyId": row["linked_company_id"],
-            "updatedAt": row["updated_at"].isoformat() if row["updated_at"] else "",
-        }
-
-    # Admin-protected GET endpoints (multi-site: all | uyol.app | logistics.uyol.app)
+    # Admin-protected GET endpoints
     @router.get("/admin/landing-analytics/summary")
     async def landing_summary(
         from_date: Optional[str] = Query(default=None, alias="from"),
         to_date: Optional[str] = Query(default=None, alias="to"),
-        site: Optional[str] = Query(default=None),
         refresh: bool = Query(default=False),
         _admin=Depends(get_current_admin_dep),
     ):
         s, e, ps, pe = parse_date_range(from_date, to_date)
-        ckey = f"la:summary:{s.date()}:{e.date()}:{site or 'all'}"
+        ckey = f"la:summary:{s.date()}:{e.date()}"
         return stats_cache.get_or_compute(
-            ckey, lambda: compute_landing_summary(s, e, ps, pe, site=site), ttl=CACHE_TTL, bypass=refresh
+            ckey, lambda: compute_landing_summary(s, e, ps, pe), ttl=CACHE_TTL, bypass=refresh
         )
 
     @router.get("/admin/landing-analytics/timeseries")
@@ -1364,49 +1040,43 @@ def create_landing_analytics_router(get_current_admin_dep) -> APIRouter:
         from_date: Optional[str] = Query(default=None, alias="from"),
         to_date: Optional[str] = Query(default=None, alias="to"),
         groupBy: str = Query(default="day", pattern="^(day|week|month)$"),
-        site: Optional[str] = Query(default=None),
         refresh: bool = Query(default=False),
         _admin=Depends(get_current_admin_dep),
     ):
         s, e, _ps, _pe = parse_date_range(from_date, to_date)
-        ckey = f"la:ts:{s.date()}:{e.date()}:{groupBy}:{site or 'all'}"
+        ckey = f"la:ts:{s.date()}:{e.date()}:{groupBy}"
         return stats_cache.get_or_compute(
-            ckey, lambda: compute_landing_timeseries(s, e, groupBy, site=site), ttl=CACHE_TTL, bypass=refresh
+            ckey, lambda: compute_landing_timeseries(s, e, groupBy), ttl=CACHE_TTL, bypass=refresh
         )
 
     @router.get("/admin/landing-analytics/geo")
     async def landing_geo(
         from_date: Optional[str] = Query(default=None, alias="from"),
         to_date: Optional[str] = Query(default=None, alias="to"),
-        site: Optional[str] = Query(default=None),
         refresh: bool = Query(default=False),
         _admin=Depends(get_current_admin_dep),
     ):
         s, e, _ps, _pe = parse_date_range(from_date, to_date)
-        ckey = f"la:geo:{s.date()}:{e.date()}:{site or 'all'}"
+        ckey = f"la:geo:{s.date()}:{e.date()}"
         return stats_cache.get_or_compute(
-            ckey, lambda: compute_landing_geo(s, e, site=site), ttl=CACHE_TTL, bypass=refresh
+            ckey, lambda: compute_landing_geo(s, e), ttl=CACHE_TTL, bypass=refresh
         )
 
     @router.get("/admin/landing-analytics/breakdown")
     async def landing_breakdown(
         from_date: Optional[str] = Query(default=None, alias="from"),
         to_date: Optional[str] = Query(default=None, alias="to"),
-        site: Optional[str] = Query(default=None),
         refresh: bool = Query(default=False),
         _admin=Depends(get_current_admin_dep),
     ):
         s, e, _ps, _pe = parse_date_range(from_date, to_date)
-        ckey = f"la:brk:{s.date()}:{e.date()}:{site or 'all'}"
+        ckey = f"la:brk:{s.date()}:{e.date()}"
         return stats_cache.get_or_compute(
-            ckey, lambda: compute_landing_breakdown(s, e, site=site), ttl=CACHE_TTL, bypass=refresh
+            ckey, lambda: compute_landing_breakdown(s, e), ttl=CACHE_TTL, bypass=refresh
         )
 
     @router.get("/admin/landing-analytics/realtime")
-    async def landing_realtime(
-        site: Optional[str] = Query(default=None),
-        _admin=Depends(get_current_admin_dep),
-    ):
-        return compute_landing_realtime(site=site)
+    async def landing_realtime(_admin=Depends(get_current_admin_dep)):
+        return compute_landing_realtime()
 
     return router

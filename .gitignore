@@ -1,7 +1,3 @@
-# Local reference projects (never commit)
-road/
-**/road/
-
 # Dependencies & build outputs
 node_modules/
 dist/

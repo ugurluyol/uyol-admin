@@ -1,17 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowUpRight,
-  BarChart3,
   CheckCircle2,
   Copy,
   FileText,
-  Globe,
-  Inbox,
   Mail,
-  RefreshCw,
   Send,
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
@@ -19,11 +13,6 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
-import {
-  statsApi,
-  type LandingSummaryResponse,
-  type LogisticsApplicationItem,
-} from '../../api/stats.api';
 import {
   INVITE_TEXTS,
   LCUR,
@@ -68,77 +57,6 @@ export const RoadRequestsTab: React.FC<RoadRequestsTabProps> = ({
 }) => {
   const { toast } = useToast();
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-  const [liveApps, setLiveApps] = useState<LogisticsApplicationItem[]>([]);
-  const [liveLoading, setLiveLoading] = useState(false);
-  const [liveStats, setLiveStats] = useState<LandingSummaryResponse | null>(null);
-  const [updatingLiveId, setUpdatingLiveId] = useState<number | null>(null);
-
-  const loadLiveLogisticsData = useCallback(async () => {
-    setLiveLoading(true);
-    try {
-      const [appsRes, statsRes] = await Promise.allSettled([
-        statsApi.getLogisticsApplications(),
-        statsApi.getLandingSummary({ site: 'logistics.uyol.app' }),
-      ]);
-      if (appsRes.status === 'fulfilled') setLiveApps(appsRes.value.items || []);
-      if (statsRes.status === 'fulfilled') setLiveStats(statsRes.value);
-    } finally {
-      setLiveLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadLiveLogisticsData();
-  }, [loadLiveLogisticsData]);
-
-  const handleLiveStageChange = async (app: LogisticsApplicationItem, nextStatus: string) => {
-    setUpdatingLiveId(app.dbId);
-    try {
-      await statsApi.updateLogisticsApplication(app.dbId, { status: nextStatus });
-      setLiveApps((prev) =>
-        prev.map((item) =>
-          item.dbId === app.dbId
-            ? {
-                ...item,
-                st: nextStatus as LogisticsApplicationItem['st'],
-                status: nextStatus as LogisticsApplicationItem['status'],
-              }
-            : item
-        )
-      );
-      toast('success', `${app.company} müraciət mərhələsi yeniləndi`);
-    } catch {
-      toast('error', 'Müraciət mərhələsini yeniləmək mümkün olmadı');
-    } finally {
-      setUpdatingLiveId(null);
-    }
-  };
-
-  const handleImportToRoadPipeline = (app: LogisticsApplicationItem) => {
-    const existing = state.apps.find(
-      (a) => a.id === app.id || (a.email.toLowerCase() === app.email.toLowerCase() && a.at === app.at)
-    );
-    if (existing) {
-      setSelectedAppId(existing.id);
-      return;
-    }
-    mutate((S) => {
-      S.apps.unshift({
-        id: app.id,
-        at: app.at || S.today,
-        due: app.due || S.today,
-        company: app.company,
-        email: app.email,
-        phone: app.phone,
-        trips: app.trips,
-        lang: app.lang || 'AZ',
-        st: app.st,
-        note: app.note || `logistics.uyol.app canlı müraciət (${app.appCode})`,
-      });
-      addRoadAudit(S, `Canlı landing müraciəti əlavə olundu: ${app.company} (${app.appCode})`);
-    }, `${app.company} kommersiya təklifi pipeline-ına köçürüldü`);
-    setSelectedAppId(app.id);
-  };
 
   // Offer draft state keyed by selected app
   const selectedApp = selectedAppId ? state.apps.find((a) => a.id === selectedAppId) || null : null;
@@ -162,175 +80,6 @@ export const RoadRequestsTab: React.FC<RoadRequestsTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Live logistics.uyol.app Landing Stats Summary */}
-      <Card className="p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
-              <Globe className="h-4 w-4 text-[#333333] dark:text-[#DDF32C]" />
-              logistics.uyol.app — Canlı Landing Statistikası (Son 30 gün)
-            </h3>
-            <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-              Landing səhifədən gələn baxışlar, «Daxil olun» klikləri və real PostgreSQL müraciətləri
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              isLoading={liveLoading}
-              onClick={() => void loadLiveLogisticsData()}
-            >
-              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-              Yenilə
-            </Button>
-            <Link
-              to="/admin/landing-analytics?site=logistics.uyol.app"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-semibold bg-[#1E1E1E] text-[#DDF32C] hover:bg-[#2E2E2E] transition-colors"
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Ətraflı Analitika
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div className="p-3.5 rounded-[10px] bg-[#1E1E1E] text-white">
-            <p className="text-[11px] text-[#CCCCCC]">Canlı Müraciətlər</p>
-            <p className="text-2xl font-bold text-[#DDF32C] mt-0.5">{liveApps.length}</p>
-            <p className="text-[11px] text-[#B5B5B5] mt-0.5">
-              {liveApps.filter((x) => x.st === 'new').length} yeni gözləyir
-            </p>
-          </div>
-          <div className="p-3.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#262626]">
-            <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5]">Ümumi Baxış</p>
-            <p className="text-2xl font-bold text-[#333333] dark:text-[#F2F2F2] mt-0.5">
-              {liveStats?.cards.pageviews.value ?? 0}
-            </p>
-            <p className="text-[11px] text-[#737373] mt-0.5">
-              {liveStats?.cards.humanViews.value ?? 0} insan · {liveStats?.cards.botViews.value ?? 0} bot
-            </p>
-          </div>
-          <div className="p-3.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#262626]">
-            <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5]">Unikal Ziyarətçi</p>
-            <p className="text-2xl font-bold text-[#333333] dark:text-[#F2F2F2] mt-0.5">
-              {liveStats?.cards.uniqueVisitors.value ?? 0}
-            </p>
-            <p className="text-[11px] text-[#737373] mt-0.5">Cookie-siz gündəlik hash</p>
-          </div>
-          <div className="p-3.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#262626]">
-            <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5]">«Daxil olun» Klikləri</p>
-            <p className="text-2xl font-bold text-[#333333] dark:text-[#F2F2F2] mt-0.5">
-              {liveStats?.cards.storeClicks.loginClicks ?? 0}
-            </p>
-            <p className="text-[11px] text-[#737373] mt-0.5">Login səhifəsinə keçid</p>
-          </div>
-          <div className="p-3.5 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#262626]">
-            <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5]">Konversiya</p>
-            <p className="text-2xl font-bold text-[#15803D] dark:text-emerald-400 mt-0.5">
-              {(liveStats?.conversionRatePct ?? 0).toFixed(1)}%
-            </p>
-            <p className="text-[11px] text-[#737373] mt-0.5">İnsan baxışı → CTA/Form</p>
-          </div>
-        </div>
-      </Card>
-
-      {/* Live Incoming Applications Table (PostgreSQL: logistics_landing_applications) */}
-      <Card className="p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
-              <Inbox className="h-4 w-4 text-[#333333] dark:text-[#DDF32C]" />
-              Canlı Landing Müraciətləri — logistics.uyol.app ({liveApps.length})
-            </h3>
-            <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-              Landing formundan birbaşa bazaya düşən şirkət müraciətləri. Mərhələni buradan dəyişin və ya təklif/müqavilə üçün pipeline-a köçürün.
-            </p>
-          </div>
-          <Badge variant="brand">Canlı DB</Badge>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-[#E6E6E6] dark:border-[#333333] text-xs uppercase text-[#737373]">
-                <th className="py-2.5 pr-4">Kod / Şirkət</th>
-                <th className="py-2.5 pr-4">Əlaqə</th>
-                <th className="py-2.5 pr-4 text-right">Reys/ay</th>
-                <th className="py-2.5 pr-4">Mənbə / Ölkə</th>
-                <th className="py-2.5 pr-4">Cavab müddəti</th>
-                <th className="py-2.5 pr-4">Mərhələ</th>
-                <th className="py-2.5 text-right">Əməliyyat</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
-              {liveApps.map((a) => {
-                const isLate = a.st === 'new' && state.today > a.due;
-                return (
-                  <tr key={a.id} className="hover:bg-[#F2F2F7]/60 dark:hover:bg-[#1E1E1E]/60">
-                    <td className="py-3 pr-4">
-                      <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">{a.company}</p>
-                      <p className="text-xs text-[#737373]">
-                        <span className="font-mono">{a.appCode}</span> · {a.lang} · {dmy(a.at)}
-                      </p>
-                    </td>
-                    <td className="py-3 pr-4 text-xs">
-                      <p className="font-medium text-[#333333] dark:text-[#F2F2F2]">{a.phone}</p>
-                      <p className="text-[#737373]">{a.email}</p>
-                    </td>
-                    <td className="py-3 pr-4 text-right font-semibold">{a.trips}</td>
-                    <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
-                      <p>{a.utmSource || a.referrerDomain || 'Birbaşa'}</p>
-                      <p className="text-[#737373]">{a.city} ({a.countryCode})</p>
-                    </td>
-                    <td className="py-3 pr-4 text-xs">
-                      <span className={isLate ? 'text-red-600 dark:text-red-400 font-bold' : ''}>
-                        {dmy(a.due)}
-                        {isLate ? ' — gecikib' : ''}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4">
-                      <select
-                        aria-label={`${a.company} mərhələsi`}
-                        disabled={updatingLiveId === a.dbId}
-                        value={a.st}
-                        onChange={(e) => void handleLiveStageChange(a, e.target.value)}
-                        className="h-8 px-2 rounded-[8px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs font-semibold"
-                      >
-                        {ROAD_APP_STAGES.map(([k, lbl]) => (
-                          <option key={k} value={k}>
-                            {lbl}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 text-right">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => handleImportToRoadPipeline(a)}
-                      >
-                        Təklif / Pipeline
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-              {liveApps.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="py-6 text-center text-xs text-[#737373]">
-                    {liveLoading
-                      ? 'Canlı müraciətlər yüklənir...'
-                      : 'Hələ logistics.uyol.app landing səhifəsindən canlı müraciət daxil olmayıb.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
       {/* Stage KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {ROAD_APP_STAGES.slice(0, 6).map(([k, label]) => {
