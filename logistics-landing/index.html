@@ -1,0 +1,2147 @@
+<!DOCTYPE html>
+<html lang="az" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>U YOL Logistics — Yükdaşıma reyslərinin idarəetməsi</title>
+  <meta name="description" content="Yükdaşıma şirkətləri üçün platforma: reyslər, sənədlər, xərclər və mənfəət bir ekranda.">
+  <meta property="og:title" content="U YOL Logistics — Yükdaşıma reyslərinin idarəetməsi">
+  <meta property="og:description" content="Reyslər, sənədlər, xərclər və mənfəət bir ekranda.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://logistics.uyol.app/">
+  <meta name="theme-color" content="#1E1E1E">
+
+  <!-- Brand Book v1.0 Typography: Poppins (Regular 400, Medium 500, SemiBold 600) + Arabic/CJK fallbacks -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      /* U YOL Brand Book v1.0 Palette */
+      --lime: #DDF32C;
+      --lime-hover: #CEE61A;
+      --dark: #1E1E1E;
+      --dark-hover: #2C2C2C;
+      --text: #333333;
+      --text-body: #3A3A3A;
+      --text-muted: #5A5A5A;
+      --canvas: #F2F2F7;
+      --surface: #FCFCFC;
+      --surface-alt: #E7E7EE;
+      --on-dark: #F2F2F2;
+      --on-dark-muted: #C7C7CC;
+      --border: #E6E6E6;
+      --border-strong: #C9C9D1;
+      --success: #15803D;
+      --success-bg: #E8F7EE;
+      --danger: #B3261E;
+      --danger-bg: #FCECEB;
+
+      /* Radii per Brand Book v1.0 */
+      --r-sm: 8px;
+      --r-md: 10px;
+      --r-lg: 14px;
+      --r-xl: 18px;
+      --shadow-card: 0 20px 50px rgba(30, 30, 30, 0.08);
+      --shadow-phone: 0 24px 60px rgba(30, 30, 30, 0.22);
+
+      --font-sans: 'Poppins', 'Noto Sans Arabic', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-weight: 400;
+      color: var(--text);
+      background-color: var(--canvas);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-weight: 600;
+      color: var(--dark);
+      letter-spacing: -0.02em;
+    }
+
+    [dir="rtl"] h1, [dir="rtl"] h2, [dir="rtl"] h3 {
+      line-height: 1.35;
+      letter-spacing: 0;
+    }
+
+    p { margin: 0; }
+
+    a {
+      color: var(--dark);
+      text-decoration: none;
+    }
+
+    section[id] {
+      scroll-margin-top: 20px;
+    }
+
+    :where(a, button, input, summary, [tabindex="-1"]):focus-visible {
+      outline: 3px solid var(--dark);
+      outline-offset: 2px;
+    }
+
+    .on-dark :where(a, button):focus-visible {
+      outline-color: var(--lime);
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+
+    .skip-link:focus {
+      position: fixed;
+      inset-block-start: 12px;
+      inset-inline-start: 12px;
+      z-index: 1000;
+      background: var(--dark);
+      color: var(--lime);
+      padding: 10px 16px;
+      border-radius: var(--r-md);
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin-inline: auto;
+      padding-inline: 24px;
+    }
+
+    /* Brand Book Wordmark: «U» lime (#DDF32C), «YOL» white — ONLY on dark (#1E1E1E) background */
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-weight: 600;
+      font-size: 18px;
+      color: var(--dark);
+    }
+
+    .wordmark-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--dark);
+      padding: 6px 12px;
+      border-radius: var(--r-sm);
+      font-weight: 600;
+      font-size: 18px;
+      line-height: 1;
+      letter-spacing: 0.04em;
+      min-height: 34px;
+    }
+
+    .wordmark-u { color: var(--lime); }
+    .wordmark-yol { color: #FFFFFF; }
+    .wordmark-sub {
+      color: var(--text);
+      font-weight: 500;
+      font-size: 16px;
+    }
+
+    /* Buttons (Brand Book: primary action = Lime with Dark text, NEVER white on lime) */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font: inherit;
+      font-weight: 600;
+      font-size: 15px;
+      min-height: 48px;
+      padding: 11px 20px;
+      border-radius: var(--r-md);
+      border: 1.5px solid transparent;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active { transform: translateY(1px); }
+
+    .btn-lime {
+      background: var(--lime);
+      color: var(--dark);
+      border-color: var(--lime);
+    }
+    .btn-lime:hover {
+      background: var(--lime-hover);
+      border-color: var(--lime-hover);
+      color: var(--dark);
+    }
+
+    .btn-dark {
+      background: var(--dark);
+      color: #FFFFFF;
+      border-color: var(--dark);
+    }
+    .btn-dark:hover {
+      background: var(--dark-hover);
+      border-color: var(--dark-hover);
+      color: #FFFFFF;
+    }
+    .btn-dark svg { color: var(--lime); }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--dark);
+      border-color: var(--dark);
+    }
+    .btn-outline:hover {
+      background: var(--dark);
+      color: #FFFFFF;
+    }
+
+    .btn-lg {
+      min-height: 52px;
+      padding: 13px 24px;
+      font-size: 16px;
+    }
+
+    /* Header */
+    .site-header {
+      padding-block: 18px 10px;
+    }
+
+    .header-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px 20px;
+    }
+
+    .header-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 18px;
+      font-size: 15px;
+      font-weight: 500;
+    }
+
+    .header-nav .nav-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--text);
+      padding-inline: 2px;
+    }
+    .header-nav .nav-link:hover {
+      color: var(--dark);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+
+    .header-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header-actions .btn {
+      min-height: 44px;
+      padding: 8px 16px;
+      font-size: 14px;
+    }
+
+    /* Language Switcher */
+    .lang-bar {
+      flex-basis: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    .lang-btn {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 6px 12px;
+      border-radius: var(--r-sm);
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .lang-btn:hover {
+      border-color: var(--dark);
+      color: var(--dark);
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background: var(--dark);
+      border-color: var(--dark);
+      color: var(--lime);
+      font-weight: 600;
+    }
+
+    /* Hero */
+    .hero {
+      padding-block: 36px 80px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 52px;
+    }
+
+    .hero-copy {
+      flex: 1 1 460px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 22px;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--dark);
+      color: var(--on-dark);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+
+    .hero-badge-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--lime);
+      flex: none;
+    }
+
+    .hero h1 {
+      font-size: clamp(32px, 5.2vw, 50px);
+      line-height: 1.1;
+    }
+
+    .hero-sub {
+      font-size: 18px;
+      color: var(--text-body);
+      max-width: 560px;
+    }
+
+    .hero-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .hero-note {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    /* Live Trip Card (Hero Visual) */
+    .trip-card {
+      flex: 1 1 480px;
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-xl);
+      padding: 28px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .trip-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .trip-code {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .trip-route {
+      font-size: 23px;
+      font-weight: 600;
+      color: var(--dark);
+    }
+
+    .trip-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--dark);
+      color: var(--lime);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+
+    .stage-bars {
+      display: grid;
+      grid-template-columns: repeat(9, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .stage-bar {
+      height: 8px;
+      border-radius: 4px;
+      background: var(--border);
+    }
+    .stage-bar.done { background: var(--dark); }
+    .stage-bar.now {
+      background: var(--lime);
+      box-shadow: inset 0 0 0 1px var(--dark);
+    }
+
+    .stage-labels {
+      display: grid;
+      grid-template-columns: repeat(9, minmax(0, 1fr));
+      gap: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: center;
+      line-height: 1.25;
+    }
+
+    .stage-compact {
+      display: none;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 14px;
+    }
+
+    [lang="ru"] .stage-labels { display: none; }
+    [lang="ru"] .stage-compact { display: flex; }
+
+    .loc-box {
+      background: var(--canvas);
+      border-radius: var(--r-md);
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+    }
+
+    .loc-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--r-sm);
+      background: var(--dark);
+      color: var(--lime);
+      display: grid;
+      place-items: center;
+      flex: none;
+    }
+
+    .kpi-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .kpi-box {
+      flex: 1 1 120px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: var(--r-md);
+      padding: 12px 14px;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .kpi-val {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--dark);
+      margin-top: 2px;
+    }
+
+    .kpi-val.profit { color: var(--success); }
+
+    .doc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14px;
+    }
+
+    .doc-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .doc-ok { color: var(--success); font-weight: 600; }
+    .doc-wait { color: var(--text-muted); font-weight: 600; }
+
+    .sample-note {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Dark Facts Strip (#1E1E1E + #DDF32C per Brand Book) */
+    .facts-band {
+      background: var(--dark);
+      color: var(--on-dark);
+    }
+
+    .facts-grid {
+      padding-block: 52px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 32px;
+    }
+
+    .fact-item {
+      flex: 1 1 220px;
+    }
+
+    .fact-num {
+      font-size: 38px;
+      font-weight: 600;
+      color: var(--lime);
+      line-height: 1.15;
+    }
+
+    .fact-txt {
+      font-size: 15px;
+      color: var(--on-dark-muted);
+      margin-top: 6px;
+    }
+
+    /* Generic Section */
+    .sec {
+      padding-block: 88px;
+    }
+
+    .sec-head {
+      max-width: 720px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-block-end: 40px;
+    }
+
+    .sec h2 {
+      font-size: clamp(26px, 4.5vw, 38px);
+      line-height: 1.15;
+    }
+
+    .sec-sub {
+      font-size: 17px;
+      color: var(--text-body);
+    }
+
+    /* Features Grid */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+      gap: 18px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .feat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .feat-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--r-sm);
+      background: var(--dark);
+      color: var(--lime);
+      display: grid;
+      place-items: center;
+      flex: none;
+    }
+
+    .feat-card h3 {
+      font-size: 18px;
+      line-height: 1.3;
+    }
+
+    .feat-card p {
+      font-size: 14.5px;
+      color: var(--text-body);
+    }
+
+    /* Driver App Band */
+    .driver-band {
+      background: var(--surface-alt);
+    }
+
+    .driver-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 56px;
+    }
+
+    .phone-frame {
+      flex: 0 1 320px;
+      margin-inline: auto;
+      background: var(--dark);
+      border-radius: 38px;
+      padding: 14px;
+      box-shadow: var(--shadow-phone);
+    }
+
+    .phone-screen {
+      background: var(--surface);
+      border-radius: 26px;
+      padding: 22px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .phone-cta {
+      background: var(--lime);
+      color: var(--dark);
+      border-radius: var(--r-md);
+      padding: 14px;
+      text-align: center;
+      font-weight: 600;
+      font-size: 15px;
+    }
+
+    .phone-pair {
+      display: flex;
+      gap: 10px;
+    }
+
+    .phone-subbtn {
+      flex: 1;
+      border: 1.5px solid var(--dark);
+      color: var(--dark);
+      border-radius: var(--r-md);
+      padding: 11px 6px;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .phone-pill {
+      background: var(--canvas);
+      border-radius: var(--r-md);
+      padding: 11px 12px;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .driver-copy {
+      flex: 1 1 460px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .driver-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      font-size: 16px;
+    }
+
+    .driver-list li {
+      display: flex;
+      gap: 12px;
+      align-items: baseline;
+    }
+
+    .driver-dot {
+      flex: none;
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: var(--dark);
+      box-shadow: inset 0 0 0 2.5px var(--lime);
+    }
+
+    /* Steps Section */
+    .steps-sec {
+      padding-block: 88px 44px;
+    }
+
+    .steps-list {
+      margin: 36px 0 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    .step-item {
+      flex: 1 1 280px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--dark);
+      border-radius: var(--r-lg);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .step-num {
+      display: inline-grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      border-radius: var(--r-sm);
+      background: var(--lime);
+      color: var(--dark);
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .step-item h3 { font-size: 19px; }
+    .step-item p { color: var(--text-body); font-size: 15px; }
+
+    /* Application Form Section */
+    .form-sec {
+      padding-block: 44px 92px;
+    }
+
+    .form-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 48px;
+      align-items: flex-start;
+    }
+
+    .form-intro {
+      flex: 1 1 360px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .login-callout {
+      margin-top: 8px;
+      background: var(--dark);
+      color: var(--on-dark);
+      border-radius: var(--r-lg);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .login-callout p {
+      font-size: 14px;
+      color: var(--on-dark-muted);
+    }
+
+    .login-callout strong {
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+
+    .form-card {
+      flex: 1 1 460px;
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-xl);
+      padding: 32px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .form-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field label {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--dark);
+    }
+
+    .field-hint {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .field input {
+      width: 100%;
+      font: inherit;
+      font-size: max(1rem, 1em);
+      min-height: 48px;
+      padding: 11px 14px;
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--r-md);
+      background: #FFFFFF;
+      color: var(--dark);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .field input:hover {
+      border-color: var(--dark);
+    }
+
+    .field input:is(:user-invalid, .is-invalid) {
+      border-color: var(--danger);
+      background-color: var(--danger-bg);
+    }
+
+    .field-err {
+      display: none;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--danger);
+    }
+
+    .field input:is(:user-invalid, .is-invalid) + .field-err,
+    .field-err.show {
+      display: block;
+    }
+
+    .form-alert {
+      background: var(--danger-bg);
+      border: 1px solid #F2B8B5;
+      color: var(--danger);
+      border-radius: var(--r-md);
+      padding: 12px 14px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .form-note {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    details.privacy-box {
+      font-size: 13px;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+
+    details.privacy-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text);
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    details.privacy-box p {
+      padding-top: 8px;
+      line-height: 1.6;
+    }
+
+    .success-box {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding-block: 8px;
+    }
+
+    .success-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--success-bg);
+      color: var(--success);
+      display: grid;
+      place-items: center;
+    }
+
+    .success-box h3 { font-size: 24px; }
+    .success-box p { font-size: 16px; color: var(--text-body); }
+
+    .success-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .test-notice {
+      font-size: 13.5px;
+      background: #FFF7D6;
+      color: var(--dark);
+      border: 1px solid #EBD77A;
+      border-radius: var(--r-md);
+      padding: 12px 14px;
+    }
+
+    /* Footer */
+    .site-footer {
+      background: var(--dark);
+      color: var(--on-dark-muted);
+      border-top: 1px solid #2E2E2E;
+    }
+
+    .footer-inner {
+      padding-block: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 14px;
+    }
+
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--on-dark);
+      font-weight: 500;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .footer-links a {
+      color: var(--on-dark);
+      font-weight: 500;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .footer-links a:hover { color: var(--lime); }
+
+    [hidden] { display: none !important; }
+
+    /* Responsive Mobile */
+    @media (max-width: 720px) {
+      .container { padding-inline: 16px; }
+      .site-header { padding-block: 12px 8px; }
+      .header-nav .nav-link { display: none; }
+      .header-actions .btn { padding: 8px 12px; font-size: 13.5px; }
+      .lang-bar { justify-content: space-between; gap: 4px; }
+      .lang-btn { padding: 6px 8px; font-size: 12.5px; }
+
+      .hero { padding-block: 20px 48px; gap: 32px; }
+      .hero-copy, .trip-card { flex-basis: 100%; }
+      .hero-buttons { flex-direction: column; }
+      .hero-buttons .btn { width: 100%; }
+
+      .trip-card { padding: 20px; }
+      .stage-labels { display: none !important; }
+      .stage-compact { display: flex; }
+
+      .kpi-row { gap: 8px; }
+      .kpi-box { flex: 1 1 0; min-width: 0; padding: 10px; }
+      .kpi-val { font-size: 15px; white-space: nowrap; }
+
+      .facts-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px 16px;
+        padding-block: 36px;
+      }
+      .fact-num { font-size: 30px; }
+      .fact-txt { font-size: 13.5px; }
+
+      .sec, .steps-sec, .form-sec { padding-block: 48px; }
+      .feat-grid { gap: 12px; }
+      .feat-card { padding: 18px; }
+      .form-card { padding: 20px; flex-basis: 100%; }
+    }
+
+    @media (pointer: coarse) {
+      .field input { min-height: 52px; }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden" id="skip-link">Əsas məzmuna keçin</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-link" dir="ltr">
+        <span class="wordmark-badge" aria-hidden="true">
+          <span class="wordmark-u">U</span><span class="wordmark-yol">YOL</span>
+        </span>
+        <span class="wordmark-sub">Logistics</span>
+      </a>
+
+      <nav class="header-nav" aria-label="Əsas naviqasiya">
+        <a class="nav-link" href="#funksiyalar" data-i18n="nav1">Funksiyalar</a>
+        <a class="nav-link" href="#surucu" data-i18n="nav2">Sürücü tətbiqi</a>
+        <a class="nav-link" href="#nece" data-i18n="nav3">Necə qoşulursunuz</a>
+        <div class="header-actions">
+          <a class="btn btn-outline js-login-link" href="/login" data-track="login_click">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+              <polyline points="10 17 15 12 10 7"></polyline>
+              <line x1="15" y1="12" x2="3" y2="12"></line>
+            </svg>
+            <span data-i18n="login">Daxil olun</span>
+          </a>
+          <a class="btn btn-lime" href="#muraciet" data-track="apply_click" data-i18n="cta">Müraciət edin</a>
+        </div>
+      </nav>
+
+      <div role="group" aria-label="Dil seçimi" class="lang-bar" id="lang-bar"></div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- 1. HERO -->
+    <section id="top" class="container hero">
+      <div class="hero-copy">
+        <span class="hero-badge">
+          <span class="hero-badge-dot" aria-hidden="true"></span>
+          <span data-i18n="badge">Yükdaşıma şirkətləri üçün</span>
+        </span>
+        <h1 tabindex="-1" data-i18n="h1">Reysləri sifarişdən bağlanışa qədər bir ekranda idarə edin</h1>
+        <p class="hero-sub" data-i18n="sub">Mərhələlər, sənədlər, xərclər və mənfəət bir yerdə. Sürücü yoldan məlumat göndərir, müştəri yükünün vəziyyətini özü alır, siz ofisdən hər reysi görürsünüz.</p>
+
+        <div class="hero-buttons">
+          <a class="btn btn-lime btn-lg" href="#muraciet" data-track="apply_click" data-i18n="cta">Müraciət edin</a>
+          <a class="btn btn-dark btn-lg js-login-link" href="/login" data-track="login_click">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+              <polyline points="10 17 15 12 10 7"></polyline>
+              <line x1="15" y1="12" x2="3" y2="12"></line>
+            </svg>
+            <span data-i18n="login">Daxil olun</span>
+          </a>
+          <a class="btn btn-outline btn-lg" href="#nece" data-i18n="nav3">Necə qoşulursunuz</a>
+        </div>
+
+        <p class="hero-note" data-i18n="note">Excel, WhatsApp və kağız qovluqların yerinə — bir platforma.</p>
+      </div>
+
+      <!-- Live Trip Preview Card -->
+      <div class="trip-card" aria-label="Nümunə reys kartı">
+        <div class="trip-head">
+          <div>
+            <p class="trip-code" data-i18n="trip">Reys E-500</p>
+            <p class="trip-route" data-i18n="route">Moskva → Bakı</p>
+          </div>
+          <span class="trip-pill" data-i18n="onroad">Yolda</span>
+        </div>
+
+        <div class="stage-bars" id="stage-bars" aria-hidden="true"></div>
+        <div class="stage-labels" id="stage-labels"></div>
+        <p class="stage-compact">
+          <strong id="stage-now">6 / 9 · Yolda</strong>
+          <span id="stage-next" style="color: var(--text-muted)">→ Boşaldı</span>
+        </p>
+
+        <div class="loc-box">
+          <div class="loc-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"></path>
+              <circle cx="12" cy="10" r="2.5"></circle>
+            </svg>
+          </div>
+          <div>
+            <strong data-i18n="loc">Samur – Yalama sərhədi</strong><br>
+            <span style="color: var(--text-muted)" data-i18n="locSub">Sürücü 40 dəq əvvəl tətbiqdən qeyd etdi</span>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi-box">
+            <p class="kpi-label" data-i18n="kp">Qiymət</p>
+            <p class="kpi-val"><bdi dir="ltr">2 700 USD</bdi></p>
+          </div>
+          <div class="kpi-box">
+            <p class="kpi-label" data-i18n="ke">Bütün xərclər</p>
+            <p class="kpi-val"><bdi dir="ltr">2 069 USD</bdi></p>
+          </div>
+          <div class="kpi-box">
+            <p class="kpi-label" data-i18n="kn">Xalis mənfəət</p>
+            <p class="kpi-val profit"><bdi dir="ltr">631 USD</bdi></p>
+          </div>
+        </div>
+
+        <div class="doc-list">
+          <div class="doc-row"><span data-i18n="d1">CMR — yükləmədə imzalı</span><span class="doc-ok" data-i18n="d1v">Var</span></div>
+          <div class="doc-row"><span data-i18n="d2">Müştəri ilə müqavilə</span><span class="doc-ok" data-i18n="d2v">Hazırlanıb</span></div>
+          <div class="doc-row"><span data-i18n="d3">Invoice</span><span class="doc-wait" data-i18n="d3v">Boşaldıqdan sonra</span></div>
+        </div>
+
+        <p class="sample-note" data-i18n="sample">Nümunə reys — rəqəmlər göstərmək üçündür.</p>
+      </div>
+    </section>
+
+    <!-- 2. KEY FACTS STRIP -->
+    <section class="facts-band on-dark" aria-label="Əsas göstəricilər">
+      <div class="container facts-grid" id="facts-grid"></div>
+    </section>
+
+    <!-- 3. FEATURES -->
+    <section id="funksiyalar" class="container sec">
+      <div class="sec-head">
+        <h2 data-i18n="featH">Hər reysin bütün işi bir yerdə</h2>
+        <p class="sec-sub" data-i18n="featSub">Menecer nə etməli olduğunu görür, rəhbər hər reysin nə qazandırdığını bilir, mühasib sənəd axtarmır.</p>
+      </div>
+      <ul class="feat-grid" role="list" id="feat-grid"></ul>
+    </section>
+
+    <!-- 4. DRIVER APP -->
+    <section id="surucu" class="driver-band">
+      <div class="container sec driver-wrap">
+        <div class="phone-frame" aria-label="Sürücü tətbiqi nümunəsi">
+          <div class="phone-screen">
+            <p style="font-size: 12px; color: var(--text-muted)" data-i18n="pTask">Bugünkü tapşırıq</p>
+            <p style="font-size: 20px; font-weight: 600; color: var(--dark)" data-i18n="route">Moskva → Bakı</p>
+            <p style="font-size: 13px; color: var(--text-body)" data-i18n="pMeta">99JQ492 · Alüminium, 20 t · Avans 300 USD</p>
+            <div class="phone-cta" data-i18n="pBtn">Sərhədi keçdim</div>
+            <div class="phone-pair">
+              <div class="phone-subbtn" data-i18n="pCmr">CMR foto</div>
+              <div class="phone-subbtn" data-i18n="pExp">Xərc yaz</div>
+            </div>
+            <div class="phone-pill" data-i18n="pRem">Xatırlatma: TIR vərəqi Samurda möhürlənməlidir.</div>
+            <div class="phone-pill" style="color: var(--text-muted)" data-i18n="pOff">İnternet yoxdur — 2 qeyd sonra göndəriləcək</div>
+          </div>
+        </div>
+
+        <div class="driver-copy">
+          <h2 data-i18n="drvH">Sürücü yoldan bir toxunuşla xəbər verir</h2>
+          <p class="sec-sub" data-i18n="drvSub">Zəng və yazışma olmadan. Sürücünün düyməsi reysin mərhələsini ofisdə özü dəyişir.</p>
+          <ul class="driver-list" role="list" id="driver-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. HOW TO JOIN -->
+    <section id="nece" class="container steps-sec">
+      <h2 data-i18n="howH">Necə qoşulursunuz</h2>
+      <ol class="steps-list" role="list" id="steps-list"></ol>
+    </section>
+
+    <!-- 6. APPLICATION FORM + LOGIN CALLOUT -->
+    <section id="muraciet" class="container form-sec">
+      <div class="form-wrap">
+        <div class="form-intro">
+          <h2 id="form-heading" data-i18n="formH">Müraciət edin</h2>
+          <p class="sec-sub" data-i18n="formSub">Formu doldurun — maksimum iki iş günü ərzində sizinlə əlaqə saxlayacağıq.</p>
+
+          <div class="login-callout on-dark">
+            <p><strong data-i18n="haveAccH">Artıq şirkət hesabınız var?</strong></p>
+            <p data-i18n="haveAccT">Aktivləşdirilmiş U YOL Logistics hesabınızla birbaşa idarəetmə panelinə daxil olun.</p>
+            <div>
+              <a class="btn btn-lime js-login-link" href="/login" data-track="login_click">
+                <span data-i18n="login">Daxil olun</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                  <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-card">
+          <form id="muraciet-form" class="form-fields" method="POST" novalidate aria-labelledby="form-heading">
+            <!-- Honeypot spam trap (invisible to humans & assistive tech) -->
+            <div class="visually-hidden" aria-hidden="true">
+              <label for="f-website">Website</label>
+              <input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off">
+            </div>
+
+            <div class="field">
+              <label for="f-co"><span data-i18n="fCo">Şirkətin adı</span> <span aria-hidden="true">*</span></label>
+              <input id="f-co" name="company" type="text" required maxlength="120" autocomplete="organization" dir="auto" enterkeyhint="next" aria-invalid="false" data-error="err-co">
+              <span id="err-co" class="field-err" data-i18n="eReq">Bütün sahələri doldurun.</span>
+            </div>
+
+            <div class="field">
+              <label for="f-email"><span data-i18n="fEmail">E-poçt</span> <span aria-hidden="true">*</span></label>
+              <input id="f-email" name="email" type="email" required maxlength="160" autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" dir="ltr" placeholder="name@company.com" enterkeyhint="next" aria-invalid="false" data-error="err-email">
+              <span id="err-email" class="field-err" data-i18n="eMail">E-poçt ünvanını yoxlayın.</span>
+            </div>
+
+            <div class="field">
+              <label for="f-tel"><span data-i18n="fPhone">Mobil nömrə</span> <span aria-hidden="true">*</span></label>
+              <input id="f-tel" name="phone" type="tel" required maxlength="32" autocomplete="tel" inputmode="tel" dir="ltr" placeholder="+994 50 000 00 00" enterkeyhint="next" aria-invalid="false" data-error="err-tel">
+              <span id="err-tel" class="field-err" data-i18n="ePhone">Telefon nömrəsini ölkə kodu ilə yazın, məsələn +994 50 123 45 67.</span>
+            </div>
+
+            <div class="field">
+              <label for="f-trips"><span data-i18n="fTrips">Orta aylıq reys sayı</span> <span aria-hidden="true">*</span></label>
+              <span id="f-trips-h" class="field-hint" data-i18n="fTripsH">Hər maşın ayrıca reys sayılır: iki maşınlı sifariş — iki reys.</span>
+              <input id="f-trips" name="trips" type="text" required inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" placeholder="25" enterkeyhint="send" aria-describedby="f-trips-h" aria-invalid="false" data-error="err-trips">
+              <span id="err-trips" class="field-err" data-i18n="eTrips">Reys sayını tam ədədlə yazın.</span>
+            </div>
+
+            <div id="form-alert" class="form-alert" role="alert" hidden></div>
+
+            <button id="submit-btn" type="submit" class="btn btn-lime btn-lg" data-i18n="fBtn">Müraciəti göndər</button>
+
+            <p class="form-note" data-i18n="fNote">Məlumatlarınız yalnız sizinlə əlaqə üçün istifadə olunur.</p>
+
+            <details class="privacy-box">
+              <summary data-i18n="privH">Məlumatlarınız necə istifadə olunur?</summary>
+              <p data-i18n="privT">Şirkətin adını, e-poçtu, telefonu və reys sayını yalnız müraciətinizə cavab vermək və şərtləri razılaşdırmaq üçün istifadə edirik. Məlumatı reklam üçün üçüncü tərəfə vermirik. Bizimlə əlaqə zamanı onun silinməsini istəyə bilərsiniz.</p>
+            </details>
+          </form>
+
+          <div id="success-box" class="success-box" role="status" aria-live="polite" hidden>
+            <div class="success-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </div>
+            <h3 data-i18n="okH">Müraciətiniz qəbul olundu</h3>
+            <p data-i18n="okT">Maksimum iki iş günü ərzində sizinlə əlaqə saxlayacağıq.</p>
+            <p id="test-notice" class="test-notice" hidden data-i18n="okTest"></p>
+            <div class="success-actions">
+              <button id="again-btn" type="button" class="btn btn-outline" data-i18n="okAgain">Yeni müraciət</button>
+              <a class="btn btn-dark js-login-link" href="/login" data-track="login_click" data-i18n="login">Daxil olun</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer on-dark">
+    <div class="container footer-inner">
+      <div class="footer-brand" dir="ltr">
+        <span class="wordmark-badge" aria-hidden="true" style="border: 1px solid #333333">
+          <span class="wordmark-u">U</span><span class="wordmark-yol">YOL</span>
+        </span>
+        <span>© 2026 U YOL Logistics</span>
+      </div>
+      <div class="footer-links">
+        <a class="js-login-link" href="/login" data-track="login_click" data-i18n="login">Daxil olun</a>
+        <a href="#muraciet" data-i18n="cta">Müraciət edin</a>
+        <span dir="ltr">logistics.uyol.app</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Single polite live-region announcer for accessible blur validation -->
+  <div id="a11y-announcer" class="visually-hidden" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =====================================================================
+         CONFIGURATION (override via window.UYOL_LOGISTICS_CONFIG before load)
+         ===================================================================== */
+      const CFG = Object.assign({
+        SITE_HOST: 'logistics.uyol.app',
+        LOGIN_URL: window.location.hostname === 'logistics.uyol.app' ? '/login' : 'https://logistics.uyol.app/login',
+        MURACIET_URL: 'https://admin.uyol.app/analytics-api/public/logistics/applications',
+        ANALYTICS_URL: 'https://admin.uyol.app/analytics-api/public/analytics/collect',
+      }, window.UYOL_LOGISTICS_CONFIG || {});
+
+      const LSK_LANG = 'uyol-lang';
+      const LSK_TEST_APPS = 'uyol-muraciet';
+
+      const LANGS = [
+        ['az', 'AZ'],
+        ['ru', 'RU'],
+        ['tr', 'TR'],
+        ['en', 'EN'],
+        ['zh', '中文'],
+        ['ar', 'العربية'],
+      ];
+
+      /* =====================================================================
+         6-LANGUAGE DICTIONARY (UYOL Brand Book tone & terminology)
+         ===================================================================== */
+      const T = {
+        az: {
+          skip: 'Əsas məzmuna keçin',
+          nav1: 'Funksiyalar', nav2: 'Sürücü tətbiqi', nav3: 'Necə qoşulursunuz',
+          login: 'Daxil olun', cta: 'Müraciət edin',
+          badge: 'Yükdaşıma şirkətləri üçün',
+          h1: 'Reysləri sifarişdən bağlanışa qədər bir ekranda idarə edin',
+          sub: 'Mərhələlər, sənədlər, xərclər və mənfəət bir yerdə. Sürücü yoldan məlumat göndərir, müştəri yükünün vəziyyətini özü alır, siz ofisdən hər reysi görürsünüz.',
+          note: 'Excel, WhatsApp və kağız qovluqların yerinə — bir platforma.',
+          trip: 'Reys E-500', route: 'Moskva → Bakı', onroad: 'Yolda',
+          stages: ['Sifariş', 'Maşın', 'Qiymət', 'Sənədlər', 'Yükləndi', 'Yolda', 'Boşaldı', 'Ödəniş', 'Bağlandı'],
+          loc: 'Samur – Yalama sərhədi', locSub: 'Sürücü 40 dəq əvvəl tətbiqdən qeyd etdi',
+          kp: 'Qiymət', ke: 'Bütün xərclər', kn: 'Xalis mənfəət',
+          d1: 'CMR — yükləmədə imzalı', d1v: 'Var',
+          d2: 'Müştəri ilə müqavilə', d2v: 'Hazırlanıb',
+          d3: 'Invoice', d3v: 'Boşaldıqdan sonra',
+          sample: 'Nümunə reys — rəqəmlər göstərmək üçündür.',
+          facts: [
+            ['9', 'mərhələ — sifarişdən bağlanışa qədər, hər birinin öz tapşırıqları'],
+            ['16', 'sənəd növünü sistem özü hazırlayır'],
+            ['3 dil', 'sənədlər və müştəri məktubları: Azərbaycan, ingilis, rus'],
+            ['1 hesab', 'bir neçə hüquqi şəxs — hər biri öz rekvizitləri ilə'],
+          ],
+          featH: 'Hər reysin bütün işi bir yerdə',
+          featSub: 'Menecer nə etməli olduğunu görür, rəhbər hər reysin nə qazandırdığını bilir, mühasib sənəd axtarmır.',
+          feats: [
+            ['Mərhələlər və tapşırıqlar', 'Hər mərhələdə nə çatmır, sistem özü göstərir: sənəd, ödəniş, sürücüyə xatırlatma.'],
+            ['Sənədlər özü hazırlanır', 'Müqavilə, sifariş forması, invoice, təhvil-qəbul və zərər aktı: rekvizit, nömrə və ƏDV avtomatik.'],
+            ['Xərc, marja, mənfəət', 'Hər reysin xalis mənfəəti və menecer payı hesablanır, marja düşəndə xəbərdarlıq gəlir.'],
+            ['Müştəriyə gündəlik status', 'Yük yoldadırsa, müştəri hər gün Azərbaycan, ingilis və ya rus dilində məktub alır: yük haradadır və nə vaxt çatacaq.'],
+            ['Sürücüyə xatırlatmalar', 'TIR vərəqi, sərhəd, sənəd: mətn hazır olur, bir düymə ilə Telegram və ya WhatsApp-a göndərirsiniz.'],
+            ['Avtopark və sürücülər', 'Maşın, qoşqu, sürücü kartları. Viza, sığorta, vəsiqə müddətləri bitməzdən əvvəl xəbərdarlıq.'],
+            ['Bank çıxarışından ödəniş', 'Bank çıxarışını yükləyin: ödənişlər reyslərə özü uyğunlaşır, borclar yenilənir.'],
+            ['Rollar və audit', 'Rəhbər, menecer, mühasib, dispetçer — hər kəs yalnız öz işini görür. Hər dəyişiklik yazılır.'],
+          ],
+          drvH: 'Sürücü yoldan bir toxunuşla xəbər verir',
+          drvSub: 'Zəng və yazışma olmadan. Sürücünün düyməsi reysin mərhələsini ofisdə özü dəyişir.',
+          drv: [
+            ['Tapşırıq telefonda:', 'marşrut, yük, ünvanlar, avans.'],
+            ['Mərhələ düymələri:', 'Yüklədim, Sərhədi keçdim, Boşaltdım.'],
+            ['Sənəd fotoları:', 'CMR, təhvil fotosu, plomb, çeklər.'],
+            ['Yol xərcləri', 'çekin fotosu ilə dərhal hesabata düşür.'],
+            ['Oflayn iş:', 'internet yoxdursa, məlumat sonra gedir.'],
+          ],
+          pTask: 'Bugünkü tapşırıq', pMeta: '99JQ492 · Alüminium, 20 t · Avans 300 USD',
+          pBtn: 'Sərhədi keçdim', pCmr: 'CMR foto', pExp: 'Xərc yaz',
+          pRem: 'Xatırlatma: TIR vərəqi Samurda möhürlənməlidir.',
+          pOff: 'İnternet yoxdur — 2 qeyd sonra göndəriləcək',
+          howH: 'Necə qoşulursunuz',
+          steps: [
+            ['Müraciət edin', 'Şirkətin adı, e-poçt, mobil nömrə və aylıq reys sayı kifayətdir.'],
+            ['Sizinlə əlaqə saxlayırıq', 'Maksimum iki iş günü ərzində: ehtiyaclarınızı və şərtləri danışırıq.'],
+            ['Balansı artırırsınız, bölmələr açılır', 'Sizə giriş linki göndəririk. Balansı artıran kimi razılaşdırılan bölmələr açılır və ilk reysi yaradırsınız.'],
+          ],
+          formH: 'Müraciət edin',
+          formSub: 'Formu doldurun — maksimum iki iş günü ərzində sizinlə əlaqə saxlayacağıq.',
+          haveAccH: 'Artıq şirkət hesabınız var?',
+          haveAccT: 'Aktivləşdirilmiş U YOL Logistics hesabınızla birbaşa idarəetmə panelinə daxil olun.',
+          fCo: 'Şirkətin adı', fEmail: 'E-poçt', fPhone: 'Mobil nömrə',
+          fTrips: 'Orta aylıq reys sayı',
+          fTripsH: 'Hər maşın ayrıca reys sayılır: iki maşınlı sifariş — iki reys.',
+          fBtn: 'Müraciəti göndər', fBusy: 'Göndərilir…',
+          fNote: 'Məlumatlarınız yalnız sizinlə əlaqə üçün istifadə olunur.',
+          privH: 'Məlumatlarınız necə istifadə olunur?',
+          privT: 'Şirkətin adını, e-poçtu, telefonu və reys sayını yalnız müraciətinizə cavab vermək və şərtləri razılaşdırmaq üçün istifadə edirik. Məlumatı reklam üçün üçüncü tərəfə vermirik. Bizimlə əlaqə zamanı onun silinməsini istəyə bilərsiniz.',
+          eReq: 'Bütün sahələri doldurun.',
+          eMail: 'E-poçt ünvanını yoxlayın.',
+          ePhone: 'Telefon nömrəsini ölkə kodu ilə yazın, məsələn +994 50 123 45 67.',
+          eTrips: 'Reys sayını tam ədədlə yazın.',
+          eSend: 'Müraciət göndərilmədi. Bir az sonra yenidən yoxlayın — yazdıqlarınız burada qalıb.',
+          okH: 'Müraciətiniz qəbul olundu',
+          okT: 'Maksimum iki iş günü ərzində sizinlə əlaqə saxlayacağıq.',
+          okTest: 'Sınaq rejimi: forma serverə qoşulmayıb, müraciət yalnız bu brauzerdə saxlandı.',
+          okAgain: 'Yeni müraciət',
+        },
+        ru: {
+          skip: 'Перейти к основному содержанию',
+          nav1: 'Возможности', nav2: 'Приложение водителя', nav3: 'Как подключиться',
+          login: 'Войти', cta: 'Оставить заявку',
+          badge: 'Для грузоперевозчиков',
+          h1: 'Управляйте рейсами от заявки до закрытия на одном экране',
+          sub: 'Этапы, документы, расходы и прибыль в одном месте. Водитель отмечает события в пути, клиент сам получает статус груза, а вы видите каждый рейс из офиса.',
+          note: 'Вместо Excel, WhatsApp и бумажных папок — одна платформа.',
+          trip: 'Рейс E-500', route: 'Москва → Баку', onroad: 'В пути',
+          stages: ['Заявка', 'Машина', 'Цена', 'Документы', 'Загружен', 'В пути', 'Выгружен', 'Оплата', 'Закрыт'],
+          loc: 'Граница Самур – Ялама', locSub: 'Водитель отметил в приложении 40 мин назад',
+          kp: 'Цена', ke: 'Все расходы', kn: 'Чистая прибыль',
+          d1: 'CMR — подписан при загрузке', d1v: 'Есть',
+          d2: 'Договор с клиентом', d2v: 'Готов',
+          d3: 'Инвойс', d3v: 'После выгрузки',
+          sample: 'Пример рейса — цифры для демонстрации.',
+          facts: [
+            ['9', 'этапов — от заявки до закрытия, у каждого свои задачи'],
+            ['16', 'видов документов система готовит сама'],
+            ['3 языка', 'документы и письма клиентам: азербайджанский, английский, русский'],
+            ['1 аккаунт', 'несколько юрлиц — у каждого свои реквизиты'],
+          ],
+          featH: 'Вся работа по рейсу — в одном месте',
+          featSub: 'Менеджер видит, что нужно сделать, руководитель знает, сколько принёс каждый рейс, бухгалтер не ищет документы.',
+          feats: [
+            ['Этапы и задачи', 'Система сама показывает, чего не хватает на каждом этапе: документ, оплата, напоминание водителю.'],
+            ['Документы готовятся сами', 'Договор, заявка, инвойс, акты приёма-передачи и повреждения: реквизиты, номер и НДС — автоматически.'],
+            ['Расходы, маржа, прибыль', 'Чистая прибыль каждого рейса и доля менеджера считаются сами, при падении маржи — предупреждение.'],
+            ['Ежедневный статус клиенту', 'Пока груз в пути, клиент каждый день получает письмо на азербайджанском, английском или русском: где груз и когда прибудет.'],
+            ['Напоминания водителю', 'TIR-листы, граница, документы: текст уже готов, вы отправляете его в Telegram или WhatsApp одной кнопкой.'],
+            ['Автопарк и водители', 'Карточки тягачей, прицепов и водителей. Предупреждение до истечения визы, страховки, прав.'],
+            ['Оплаты из банковской выписки', 'Загрузите выписку: платежи сами сопоставляются с рейсами, долги обновляются.'],
+            ['Роли и аудит', 'Руководитель, менеджер, бухгалтер, диспетчер — каждый видит только своё. Каждое изменение записывается.'],
+          ],
+          drvH: 'Водитель сообщает из рейса одним нажатием',
+          drvSub: 'Без звонков и переписки. Кнопка водителя сама меняет этап рейса в офисе.',
+          drv: [
+            ['Задание в телефоне:', 'маршрут, груз, адреса, аванс.'],
+            ['Кнопки этапов:', 'Загрузился, Прошёл границу, Выгрузился.'],
+            ['Фото документов:', 'CMR, фото сдачи, пломба, чеки.'],
+            ['Дорожные расходы', 'с фото чека сразу попадают в отчёт.'],
+            ['Работа офлайн:', 'нет интернета — данные уйдут позже.'],
+          ],
+          pTask: 'Задание на сегодня', pMeta: '99JQ492 · Алюминий, 20 т · Аванс 300 USD',
+          pBtn: 'Прошёл границу', pCmr: 'Фото CMR', pExp: 'Расход',
+          pRem: 'Напоминание: TIR-лист нужно проштамповать на Самуре.',
+          pOff: 'Нет интернета — 2 записи отправятся позже',
+          howH: 'Как подключиться',
+          steps: [
+            ['Оставьте заявку', 'Достаточно названия компании, e-mail, мобильного номера и числа рейсов в месяц.'],
+            ['Мы свяжемся с вами', 'Не позднее чем через два рабочих дня: обсудим задачи и условия.'],
+            ['Пополняете баланс — разделы открываются', 'Мы отправляем ссылку для входа. После пополнения баланса открываются согласованные разделы, и вы создаёте первый рейс.'],
+          ],
+          formH: 'Оставить заявку',
+          formSub: 'Заполните форму — мы свяжемся с вами не позднее чем через два рабочих дня.',
+          haveAccH: 'Уже есть аккаунт компании?',
+          haveAccT: 'Войдите в панель управления U YOL Logistics со своими учётными данными.',
+          fCo: 'Название компании', fEmail: 'E-mail', fPhone: 'Мобильный номер',
+          fTrips: 'Среднее число рейсов в месяц',
+          fTripsH: 'Каждая машина считается отдельным рейсом: заказ на две машины — два рейса.',
+          fBtn: 'Отправить заявку', fBusy: 'Отправляем…',
+          fNote: 'Ваши данные используются только для связи с вами.',
+          privH: 'Как используются ваши данные?',
+          privT: 'Название компании, e-mail, телефон и число рейсов мы используем только для ответа на заявку и согласования условий. Третьим лицам для рекламы не передаём. При связи с нами вы можете попросить удалить данные.',
+          eReq: 'Заполните все поля.',
+          eMail: 'Проверьте адрес e-mail.',
+          ePhone: 'Укажите номер с кодом страны, например +7 901 123 45 67.',
+          eTrips: 'Укажите число рейсов целым числом.',
+          eSend: 'Заявка не отправлена. Попробуйте чуть позже — введённые данные сохранились здесь.',
+          okH: 'Заявка принята',
+          okT: 'Мы свяжемся с вами не позднее чем через два рабочих дня.',
+          okTest: 'Тестовый режим: форма ещё не подключена к серверу, заявка сохранена только в этом браузере.',
+          okAgain: 'Новая заявка',
+        },
+        tr: {
+          skip: 'Ana içeriğe geç',
+          nav1: 'Özellikler', nav2: 'Şoför uygulaması', nav3: 'Nasıl katılırsınız',
+          login: 'Giriş yap', cta: 'Başvur',
+          badge: 'Nakliye şirketleri için',
+          h1: 'Seferleri siparişten kapanışa kadar tek ekrandan yönetin',
+          sub: 'Aşamalar, belgeler, masraflar ve kâr tek yerde. Şoför yoldan bilgi gönderir, müşteri yükünün durumunu kendisi alır, siz de her seferi ofisten görürsünüz.',
+          note: 'Excel, WhatsApp ve kâğıt dosyalar yerine — tek platform.',
+          trip: 'Sefer E-500', route: 'Moskova → Bakü', onroad: 'Yolda',
+          stages: ['Sipariş', 'Araç', 'Fiyat', 'Belgeler', 'Yüklendi', 'Yolda', 'Boşaltıldı', 'Ödeme', 'Kapandı'],
+          loc: 'Samur – Yalama sınır kapısı', locSub: 'Şoför 40 dk önce uygulamadan bildirdi',
+          kp: 'Fiyat', ke: 'Tüm masraflar', kn: 'Net kâr',
+          d1: 'CMR — yüklemede imzalı', d1v: 'Var',
+          d2: 'Müşteri sözleşmesi', d2v: 'Hazır',
+          d3: 'Fatura', d3v: 'Boşaltmadan sonra',
+          sample: 'Örnek sefer — rakamlar gösterim amaçlıdır.',
+          facts: [
+            ['9', 'aşama — siparişten kapanışa, her birinin kendi görevleri'],
+            ['16', 'belge türünü sistem kendisi hazırlar'],
+            ['3 dil', 'belgeler ve müşteri e-postaları: Azerbaycan Türkçesi, İngilizce, Rusça'],
+            ['1 hesap', 'birden fazla tüzel kişi — her biri kendi bilgileriyle'],
+          ],
+          featH: 'Her seferin tüm işi tek yerde',
+          featSub: 'Operasyon ne yapacağını görür, yönetici her seferin ne kazandırdığını bilir, muhasebe belge aramaz.',
+          feats: [
+            ['Aşamalar ve görevler', 'Her aşamada neyin eksik olduğunu sistem gösterir: belge, ödeme, şoföre hatırlatma.'],
+            ['Belgeler kendiliğinden hazırlanır', 'Sözleşme, sipariş formu, fatura, teslim ve hasar tutanağı: bilgiler, numara ve KDV otomatik.'],
+            ['Masraf, marj, kâr', 'Her seferin net kârı ve temsilci payı hesaplanır, marj düşünce uyarı gelir.'],
+            ['Müşteriye günlük durum', 'Yük yoldayken müşteri her gün Azerbaycan Türkçesi, İngilizce veya Rusça e-posta alır: yük nerede ve ne zaman varacak.'],
+            ['Şoföre hatırlatmalar', 'TIR karnesi, sınır, belgeler: metin hazır gelir, tek tuşla Telegram veya WhatsApp’tan gönderirsiniz.'],
+            ['Filo ve şoförler', 'Çekici, dorse ve şoför kartları. Vize, sigorta, ehliyet süreleri dolmadan uyarı.'],
+            ['Banka ekstresinden ödeme', 'Ekstreyi yükleyin: ödemeler seferlerle kendiliğinden eşleşir, borçlar güncellenir.'],
+            ['Roller ve denetim', 'Yönetici, operasyon, muhasebe, dispeçer — herkes yalnızca kendi işini görür. Her değişiklik kaydedilir.'],
+          ],
+          drvH: 'Şoför yoldan tek dokunuşla haber verir',
+          drvSub: 'Telefon ve mesajlaşma olmadan. Şoförün butonu seferin aşamasını ofiste kendisi değiştirir.',
+          drv: [
+            ['Görev telefonda:', 'güzergâh, yük, adresler, avans.'],
+            ['Aşama butonları:', 'Yükledim, Sınırı geçtim, Boşalttım.'],
+            ['Belge fotoğrafları:', 'CMR, teslim fotoğrafı, mühür, fişler.'],
+            ['Yol masrafları', 'fiş fotoğrafıyla anında rapora düşer.'],
+            ['Çevrimdışı çalışma:', 'internet yoksa veriler sonra gider.'],
+          ],
+          pTask: 'Bugünkü görev', pMeta: '99JQ492 · Alüminyum, 20 t · Avans 300 USD',
+          pBtn: 'Sınırı geçtim', pCmr: 'CMR fotoğrafı', pExp: 'Masraf ekle',
+          pRem: 'Hatırlatma: TIR karnesi Samur’da mühürlenmeli.',
+          pOff: 'İnternet yok — 2 kayıt sonra gönderilecek',
+          howH: 'Nasıl katılırsınız',
+          steps: [
+            ['Başvurun', 'Şirket adı, e-posta, cep telefonu ve aylık sefer sayısı yeterli.'],
+            ['Size dönüş yapıyoruz', 'En geç iki iş günü içinde: ihtiyaçlarınızı ve koşulları konuşuyoruz.'],
+            ['Bakiye yüklersiniz, bölümler açılır', 'Size giriş bağlantısı göndeririz. Bakiye yükler yüklemez anlaştığımız bölümler açılır ve ilk seferi oluşturursunuz.'],
+          ],
+          formH: 'Başvuru',
+          formSub: 'Formu doldurun — en geç iki iş günü içinde size dönüş yapacağız.',
+          haveAccH: 'Zaten şirket hesabınız var mı?',
+          haveAccT: 'Aktif U YOL Logistics hesabınızla doğrudan yönetim paneline giriş yapın.',
+          fCo: 'Şirket adı', fEmail: 'E-posta', fPhone: 'Cep telefonu',
+          fTrips: 'Ortalama aylık sefer sayısı',
+          fTripsH: 'Her araç ayrı sefer sayılır: iki araçlı sipariş — iki sefer.',
+          fBtn: 'Başvuruyu gönder', fBusy: 'Gönderiliyor…',
+          fNote: 'Bilgileriniz yalnızca sizinle iletişim için kullanılır.',
+          privH: 'Bilgileriniz nasıl kullanılır?',
+          privT: 'Şirket adını, e-postayı, telefonu ve sefer sayısını yalnızca başvurunuza dönmek ve koşulları görüşmek için kullanırız. Reklam için üçüncü taraflara vermeyiz. Sizinle iletişime geçtiğimizde silinmesini isteyebilirsiniz.',
+          eReq: 'Lütfen tüm alanları doldurun.',
+          eMail: 'E-posta adresini kontrol edin.',
+          ePhone: 'Numarayı ülke koduyla yazın, örneğin +90 532 123 45 67.',
+          eTrips: 'Sefer sayısını tam sayı olarak yazın.',
+          eSend: 'Başvuru gönderilemedi. Biraz sonra tekrar deneyin — yazdıklarınız burada duruyor.',
+          okH: 'Başvurunuz alındı',
+          okT: 'En geç iki iş günü içinde size dönüş yapacağız.',
+          okTest: 'Test modu: form henüz sunucuya bağlı değil, başvuru yalnızca bu tarayıcıya kaydedildi.',
+          okAgain: 'Yeni başvuru',
+        },
+        en: {
+          skip: 'Skip to main content',
+          nav1: 'Features', nav2: 'Driver app', nav3: 'How to join',
+          login: 'Sign in', cta: 'Apply',
+          badge: 'For trucking and freight companies',
+          h1: 'Run every trip from order to close on one screen',
+          sub: 'Stages, documents, costs and profit in one place. Drivers report from the road, clients get shipment updates automatically, and you see every trip from the office.',
+          note: 'One platform instead of Excel, WhatsApp and paper folders.',
+          trip: 'Trip E-500', route: 'Moscow → Baku', onroad: 'On the road',
+          stages: ['Order', 'Truck', 'Price', 'Docs', 'Loaded', 'En route', 'Unloaded', 'Payment', 'Closed'],
+          loc: 'Samur – Yalama border', locSub: 'Driver checked in via the app 40 min ago',
+          kp: 'Price', ke: 'All costs', kn: 'Net profit',
+          d1: 'CMR — signed at loading', d1v: 'Done',
+          d2: 'Client contract', d2v: 'Ready',
+          d3: 'Invoice', d3v: 'After unloading',
+          sample: 'Sample trip — figures for illustration.',
+          facts: [
+            ['9', 'stages from order to close, each with its own tasks'],
+            ['16', 'document types prepared by the system'],
+            ['3 languages', 'for documents and client emails: Azerbaijani, English, Russian'],
+            ['1 account', 'for several legal entities, each with its own details'],
+          ],
+          featH: 'All the work on a trip, in one place',
+          featSub: 'Managers see what to do next, directors know what each trip earned, accountants stop hunting for documents.',
+          feats: [
+            ['Stages and tasks', 'At every stage the system shows what is missing: a document, a payment, a reminder for the driver.'],
+            ['Documents fill themselves', 'Contract, order form, invoice, delivery and damage reports: company details, numbering and VAT filled in automatically.'],
+            ['Costs, margin, profit', 'Net profit and the manager’s share are calculated for every trip, with an alert when the margin drops.'],
+            ['Daily status for clients', 'While cargo is on the road, the client gets a daily email in Azerbaijani, English or Russian: where it is and when it arrives.'],
+            ['Driver reminders', 'TIR sheets, borders, documents: the text is ready, and you send it via Telegram or WhatsApp with one click.'],
+            ['Fleet and drivers', 'Truck, trailer and driver records, with alerts before visas, insurance and licences expire.'],
+            ['Payments from bank statements', 'Upload a statement: payments match to trips on their own and balances update.'],
+            ['Roles and audit', 'Director, manager, accountant, dispatcher: everyone sees only their own work. Every change is logged.'],
+          ],
+          drvH: 'Drivers report from the road with one tap',
+          drvSub: 'No calls, no chat threads. The driver’s button moves the trip to its next stage in the office.',
+          drv: [
+            ['Task on the phone:', 'route, cargo, addresses, advance.'],
+            ['Stage buttons:', 'Loaded, Crossed the border, Unloaded.'],
+            ['Document photos:', 'CMR, delivery photo, seal, receipts.'],
+            ['Road expenses', 'with a receipt photo go straight into the report.'],
+            ['Works offline:', 'no signal at the border, data is sent later.'],
+          ],
+          pTask: 'Today’s task', pMeta: '99JQ492 · Aluminium, 20 t · Advance 300 USD',
+          pBtn: 'Crossed the border', pCmr: 'CMR photo', pExp: 'Add expense',
+          pRem: 'Reminder: get the TIR sheet stamped at Samur.',
+          pOff: 'No signal — 2 entries will be sent later',
+          howH: 'How to join',
+          steps: [
+            ['Apply', 'Your company name, email, mobile number and monthly trip count are enough.'],
+            ['We get in touch', 'Within two business days at most, to discuss your needs and terms.'],
+            ['Top up your balance and get access', 'We send you a sign-in link. Once you top up, the agreed sections open and you create your first trip.'],
+          ],
+          formH: 'Apply',
+          formSub: 'Fill in the form and we will get back to you within two business days at most.',
+          haveAccH: 'Already have a company account?',
+          haveAccT: 'Sign in directly to your U YOL Logistics workspace.',
+          fCo: 'Company name', fEmail: 'Email', fPhone: 'Mobile number',
+          fTrips: 'Average trips per month',
+          fTripsH: 'Each truck counts as a separate trip: an order with two trucks is two trips.',
+          fBtn: 'Send application', fBusy: 'Sending…',
+          fNote: 'Your details are used only to contact you.',
+          privH: 'How is your information used?',
+          privT: 'We use your company name, email, phone and trip count only to answer your application and agree terms. We do not pass it to third parties for advertising. You can ask us to delete it when we get in touch.',
+          eReq: 'Please fill in all fields.',
+          eMail: 'Please check the email address.',
+          ePhone: 'Enter the number with its country code, for example +44 7700 900123.',
+          eTrips: 'Enter the number of trips as a whole number.',
+          eSend: 'Your application was not sent. Please try again shortly. What you typed is still here.',
+          okH: 'Application received',
+          okT: 'We will get back to you within two business days at most.',
+          okTest: 'Test mode: the form is not connected to the server yet, so the application was saved only in this browser.',
+          okAgain: 'New application',
+        },
+        zh: {
+          skip: '跳至主要内容',
+          nav1: '功能', nav2: '司机应用', nav3: '如何加入',
+          login: '登录', cta: '提交申请',
+          badge: '专为货运公司打造',
+          h1: '从接单到结单，一屏管理所有运单',
+          sub: '阶段、单据、费用和利润集中在一处。司机在途中实时上报，客户自动收到货物状态，您在办公室即可掌握每一趟运输。',
+          note: '告别 Excel、WhatsApp 和纸质文件夹——一个平台全搞定。',
+          trip: '运单 E-500', route: '莫斯科 → 巴库', onroad: '运输中',
+          stages: ['接单', '派车', '报价', '单据', '已装货', '在途', '已卸货', '收款', '结单'],
+          loc: '萨穆尔–亚拉马口岸', locSub: '司机 40 分钟前通过应用上报',
+          kp: '运价', ke: '全部费用', kn: '净利润',
+          d1: 'CMR——装货时已签', d1v: '已有',
+          d2: '客户合同', d2v: '已备好',
+          d3: '发票', d3v: '卸货后',
+          sample: '示例运单——数字仅作演示。',
+          facts: [
+            ['9', '个阶段：从接单到结单，每个阶段都有对应任务'],
+            ['16', '种单据由系统自动生成'],
+            ['3 种语言', '单据和客户邮件：阿塞拜疆语、英语、俄语'],
+            ['1 个账户', '管理多个法人实体，各有独立资料'],
+          ],
+          featH: '每趟运输的所有工作，集中在一处',
+          featSub: '业务员清楚下一步做什么，负责人知道每趟赚了多少，会计不用再找单据。',
+          feats: [
+            ['阶段与任务', '系统在每个阶段自动提示缺少什么：单据、付款或需要提醒司机的事项。'],
+            ['单据自动生成', '合同、订单表、发票、交接单和货损报告：公司资料、编号和增值税自动填写。'],
+            ['费用、毛利、利润', '自动计算每趟运输的净利润和业务员提成，毛利下降时发出提醒。'],
+            ['每日向客户推送状态', '货物在途期间，客户每天收到阿塞拜疆语、英语或俄语邮件：货物位置及预计到达时间。'],
+            ['司机提醒', 'TIR 单证、过境、单据：提醒内容自动生成，一键通过 Telegram 或 WhatsApp 发送。'],
+            ['车队与司机', '牵引车、挂车和司机档案。签证、保险、驾照到期前自动提醒。'],
+            ['银行流水自动对账', '上传银行流水：付款自动匹配运单，欠款实时更新。'],
+            ['角色与审计', '负责人、业务员、会计、调度——每人只看自己的工作。每次修改都有记录。'],
+          ],
+          drvH: '司机在途中一键上报',
+          drvSub: '无需电话和聊天。司机点一下按钮，办公室里的运单阶段就会自动更新。',
+          drv: [
+            ['手机接收任务：', '路线、货物、地址、预付款。'],
+            ['阶段按钮：', '已装货、已过境、已卸货。'],
+            ['单据拍照：', 'CMR、交货照片、铅封、票据。'],
+            ['路途费用', '拍下票据即自动计入报表。'],
+            ['离线可用：', '过境无网络时，数据稍后自动上传。'],
+          ],
+          pTask: '今日任务', pMeta: '99JQ492 · 铝材 20 吨 · 预付 300 USD',
+          pBtn: '已过境', pCmr: '拍 CMR', pExp: '记费用',
+          pRem: '提醒：需在萨穆尔口岸为 TIR 单证盖章。',
+          pOff: '无网络——2 条记录将稍后发送',
+          howH: '如何加入',
+          steps: [
+            ['提交申请', '只需公司名称、邮箱、手机号和每月运单数量。'],
+            ['我们与您联系', '最多两个工作日内，与您沟通需求和条件。'],
+            ['充值后即可使用', '我们向您发送登录链接。充值后，约定的功能模块立即开通，您即可创建第一趟运输。'],
+          ],
+          formH: '提交申请',
+          formSub: '填写表格，我们将在最多两个工作日内回复您。',
+          haveAccH: '已有公司账户？',
+          haveAccT: '使用已开通的 U YOL Logistics 账户直接登录控制台。',
+          fCo: '公司名称', fEmail: '电子邮箱', fPhone: '手机号码',
+          fTrips: '平均每月运单数',
+          fTripsH: '每辆车单独计为一趟：两辆车的订单计为两趟。',
+          fBtn: '提交申请', fBusy: '正在发送…',
+          fNote: '您的信息仅用于与您联系。',
+          privH: '您的信息如何使用？',
+          privT: '公司名称、邮箱、电话和运单数量仅用于回复您的申请和商定条件，不会提供给第三方用于广告。我们联系您时，您可以要求删除。',
+          eReq: '请填写所有字段。',
+          eMail: '请检查邮箱地址。',
+          ePhone: '请填写带国家代码的号码，例如 +86 138 0013 8000。',
+          eTrips: '请用整数填写运单数量。',
+          eSend: '申请未能发送，请稍后重试。您填写的内容仍保留在此。',
+          okH: '申请已收到',
+          okT: '我们将在最多两个工作日内与您联系。',
+          okTest: '测试模式：表单尚未连接服务器，申请仅保存在此浏览器中。',
+          okAgain: '再次申请',
+        },
+        ar: {
+          skip: 'انتقل إلى المحتوى الرئيسي',
+          nav1: 'المزايا', nav2: 'تطبيق السائق', nav3: 'كيف تنضم',
+          login: 'تسجيل الدخول', cta: 'قدّم طلبك',
+          badge: 'لشركات النقل والشحن',
+          h1: 'أدِر رحلاتك من الطلب حتى الإغلاق على شاشة واحدة',
+          sub: 'المراحل والمستندات والتكاليف والأرباح في مكان واحد. يرسل السائق التحديثات من الطريق، ويتلقى العميل حالة شحنته تلقائياً، وترى كل رحلة من مكتبك.',
+          note: 'منصة واحدة بدلاً من Excel وWhatsApp والملفات الورقية.',
+          trip: 'الرحلة E-500', route: 'موسكو ← باكو', onroad: 'في الطريق',
+          stages: ['الطلب', 'الشاحنة', 'السعر', 'المستندات', 'التحميل', 'في الطريق', 'التفريغ', 'الدفع', 'الإغلاق'],
+          loc: 'منفذ سامور – يالاما', locSub: 'سجّل السائق عبر التطبيق قبل 40 دقيقة',
+          kp: 'السعر', ke: 'كل التكاليف', kn: 'صافي الربح',
+          d1: 'CMR — موقّع عند التحميل', d1v: 'موجود',
+          d2: 'عقد العميل', d2v: 'جاهز',
+          d3: 'الفاتورة', d3v: 'بعد التفريغ',
+          sample: 'رحلة نموذجية — الأرقام للتوضيح.',
+          facts: [
+            ['9', 'مراحل من الطلب حتى الإغلاق، لكل منها مهامها'],
+            ['16', 'نوعاً من المستندات يُعدّها النظام تلقائياً'],
+            ['3 لغات', 'للمستندات ورسائل العملاء: الأذربيجانية والإنجليزية والروسية'],
+            ['حساب واحد', 'لعدة كيانات قانونية، لكل منها بياناتها'],
+          ],
+          featH: 'كل عمل الرحلة في مكان واحد',
+          featSub: 'يعرف مسؤول العمليات خطوته التالية، ويعرف المدير ما حققته كل رحلة، ولا يبحث المحاسب عن المستندات.',
+          feats: [
+            ['المراحل والمهام', 'يوضح النظام في كل مرحلة ما ينقص: مستند أو دفعة أو تذكير للسائق.'],
+            ['مستندات تُعدّ تلقائياً', 'العقد ونموذج الطلب والفاتورة ومحاضر التسليم والأضرار: البيانات والترقيم وضريبة القيمة المضافة تلقائياً.'],
+            ['التكاليف والهامش والربح', 'يُحسب صافي ربح كل رحلة وحصة المسؤول، مع تنبيه عند انخفاض الهامش.'],
+            ['حالة يومية للعميل', 'طوال الطريق يتلقى العميل رسالة يومية بالأذربيجانية أو الإنجليزية أو الروسية: أين الشحنة ومتى تصل.'],
+            ['تذكيرات للسائق', 'أوراق TIR والحدود والمستندات: النص جاهز، وترسله بضغطة واحدة عبر Telegram أو WhatsApp.'],
+            ['الأسطول والسائقون', 'سجلات الشاحنات والمقطورات والسائقين، وتنبيه قبل انتهاء التأشيرات والتأمين ورخص القيادة.'],
+            ['المدفوعات من كشف الحساب', 'ارفع كشف الحساب البنكي: تُطابَق المدفوعات مع الرحلات تلقائياً وتُحدَّث الديون.'],
+            ['الأدوار والتدقيق', 'المدير ومسؤول العمليات والمحاسب والمُرسِل: كلٌّ يرى عمله فقط، وكل تعديل مُسجَّل.'],
+          ],
+          drvH: 'السائق يُبلغ من الطريق بلمسة واحدة',
+          drvSub: 'دون مكالمات أو محادثات. زر السائق ينقل الرحلة إلى المرحلة التالية في المكتب تلقائياً.',
+          drv: [
+            ['المهمة على الهاتف:', 'المسار والحمولة والعناوين والسلفة.'],
+            ['أزرار المراحل:', 'تم التحميل، عبرت الحدود، تم التفريغ.'],
+            ['صور المستندات:', 'CMR وصورة التسليم والختم والإيصالات.'],
+            ['مصاريف الطريق', 'بصورة الإيصال تدخل التقرير فوراً.'],
+            ['يعمل دون إنترنت:', 'تُرسل البيانات لاحقاً عند عودة الاتصال.'],
+          ],
+          pTask: 'مهمة اليوم', pMeta: '99JQ492 · ألومنيوم، 20 طن · سلفة 300 USD',
+          pBtn: 'عبرت الحدود', pCmr: 'صورة CMR', pExp: 'إضافة مصروف',
+          pRem: 'تذكير: يجب ختم ورقة TIR في سامور.',
+          pOff: 'لا يوجد إنترنت — سيُرسل قيدان لاحقاً',
+          howH: 'كيف تنضم',
+          steps: [
+            ['قدّم طلبك', 'يكفي اسم الشركة والبريد الإلكتروني ورقم الجوال وعدد الرحلات الشهرية.'],
+            ['نتواصل معك', 'خلال يومَي عمل كحدٍّ أقصى لمناقشة احتياجاتك والشروط.'],
+            ['اشحن رصيدك لتُفتح الأقسام', 'نرسل إليك رابط الدخول. بمجرد شحن الرصيد تُفتح الأقسام المتفق عليها وتنشئ رحلتك الأولى.'],
+          ],
+          formH: 'قدّم طلبك',
+          formSub: 'املأ النموذج وسنعود إليك خلال يومَي عمل كحدٍّ أقصى.',
+          haveAccH: 'هل لديك حساب شركة بالفعل؟',
+          haveAccT: 'سجّل الدخول مباشرة إلى لوحة تحكم U YOL Logistics.',
+          fCo: 'اسم الشركة', fEmail: 'البريد الإلكتروني', fPhone: 'رقم الجوال',
+          fTrips: 'متوسط عدد الرحلات شهرياً',
+          fTripsH: 'تُحسب كل شاحنة رحلة مستقلة: طلب بشاحنتين يعني رحلتين.',
+          fBtn: 'إرسال الطلب', fBusy: 'جارٍ الإرسال…',
+          fNote: 'تُستخدم بياناتك للتواصل معك فقط.',
+          privH: 'كيف تُستخدم بياناتك؟',
+          privT: 'نستخدم اسم الشركة والبريد الإلكتروني والهاتف وعدد الرحلات فقط للرد على طلبك والاتفاق على الشروط. لا نشاركها مع أطراف ثالثة لأغراض إعلانية. يمكنك طلب حذفها عند تواصلنا معك.',
+          eReq: 'يرجى ملء جميع الحقول.',
+          eMail: 'يرجى التحقق من البريد الإلكتروني.',
+          ePhone: 'اكتب الرقم مع رمز الدولة، مثل +971 50 123 45 67.',
+          eTrips: 'اكتب عدد الرحلات كعدد صحيح.',
+          eSend: 'لم يُرسل الطلب. حاول مرة أخرى بعد قليل، وما كتبته ما زال هنا.',
+          okH: 'تم استلام طلبك',
+          okT: 'سنتواصل معك خلال يومَي عمل كحدٍّ أقصى.',
+          okTest: 'وضع تجريبي: النموذج غير متصل بالخادم بعد، وحُفظ الطلب في هذا المتصفح فقط.',
+          okAgain: 'طلب جديد',
+        },
+      };
+
+      /* =====================================================================
+         PRIVACY-FIRST COOKIE-FREE ANALYTICS (<2KB)
+         ===================================================================== */
+      const sessionId = (function () {
+        try {
+          let sid = sessionStorage.getItem('uyol_sid');
+          if (!sid) {
+            sid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+            sessionStorage.setItem('uyol_sid', sid);
+          }
+          return sid;
+        } catch (e) {
+          return 's' + Date.now().toString(36);
+        }
+      })();
+
+      const startTs = Date.now();
+      let maxScroll = 0;
+      let hasInteracted = false;
+      let engagementSent = false;
+
+      const utmParams = (function () {
+        const sp = new URLSearchParams(window.location.search);
+        return {
+          utmSource: sp.get('utm_source') || undefined,
+          utmMedium: sp.get('utm_medium') || undefined,
+          utmCampaign: sp.get('utm_campaign') || undefined,
+        };
+      })();
+
+      function sendAnalytics(eventType, extra, useBeacon) {
+        if (!CFG.ANALYTICS_URL) return;
+        const payload = Object.assign({
+          event: eventType,
+          site: CFG.SITE_HOST,
+          path: (window.location.pathname || '/') + (window.location.search || ''),
+          referrer: document.referrer || undefined,
+          sessionId: sessionId,
+          hasInteraction: hasInteracted,
+        }, utmParams, extra || {});
+
+        const body = JSON.stringify(payload);
+        try {
+          if (useBeacon && navigator.sendBeacon) {
+            navigator.sendBeacon(CFG.ANALYTICS_URL, new Blob([body], { type: 'application/json' }));
+            return;
+          }
+          fetch(CFG.ANALYTICS_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: body,
+            keepalive: !!useBeacon,
+            mode: 'cors',
+          }).catch(function () {});
+        } catch (e) {}
+      }
+
+      function markInteraction() { hasInteracted = true; }
+      window.addEventListener('pointerdown', markInteraction, { passive: true, once: true });
+      window.addEventListener('keydown', markInteraction, { passive: true, once: true });
+      window.addEventListener('scroll', function () {
+        hasInteracted = true;
+        const doc = document.documentElement;
+        const h = doc.scrollHeight - doc.clientHeight;
+        if (h > 0) {
+          const pct = Math.min(100, Math.round((window.scrollY / h) * 100));
+          if (pct > maxScroll) maxScroll = pct;
+        }
+      }, { passive: true });
+
+      function flushEngagement() {
+        if (engagementSent) return;
+        engagementSent = true;
+        const sec = Math.max(1, Math.min(7200, Math.round((Date.now() - startTs) / 1000)));
+        sendAnalytics('engagement', { durationSec: sec, scrollDepth: maxScroll }, true);
+      }
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') flushEngagement();
+      });
+      window.addEventListener('pagehide', flushEngagement);
+
+      /* =====================================================================
+         LOGIN LINKS & CTA TRACKING
+         ===================================================================== */
+      document.querySelectorAll('.js-login-link').forEach(function (a) {
+        a.setAttribute('href', CFG.LOGIN_URL);
+      });
+
+      document.querySelectorAll('[data-track]').forEach(function (el) {
+        el.addEventListener('click', function () {
+          hasInteracted = true;
+          const target = el.getAttribute('data-track');
+          sendAnalytics('store_click', { storeTarget: target }, true);
+        });
+      });
+
+      /* =====================================================================
+         LANGUAGE RENDERER
+         ===================================================================== */
+      let currentLang = 'az';
+      try {
+        const saved = localStorage.getItem(LSK_LANG);
+        if (saved && T[saved]) currentLang = saved;
+      } catch (e) {}
+
+      const langBar = document.getElementById('lang-bar');
+      const stageBars = document.getElementById('stage-bars');
+      const stageLabels = document.getElementById('stage-labels');
+      const stageNow = document.getElementById('stage-now');
+      const stageNext = document.getElementById('stage-next');
+      const factsGrid = document.getElementById('facts-grid');
+      const featGrid = document.getElementById('feat-grid');
+      const driverList = document.getElementById('driver-list');
+      const stepsList = document.getElementById('steps-list');
+      const skipLink = document.getElementById('skip-link');
+
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderLang(lang) {
+        currentLang = T[lang] ? lang : 'az';
+        const dict = T[currentLang];
+        const isRtl = currentLang === 'ar';
+
+        document.documentElement.lang = currentLang;
+        document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
+        document.title = 'U YOL Logistics — ' + dict.badge;
+        if (skipLink) skipLink.textContent = dict.skip;
+
+        // Language buttons
+        langBar.innerHTML = LANGS.map(function (pair) {
+          const code = pair[0];
+          const label = pair[1];
+          const pressed = code === currentLang ? 'true' : 'false';
+          return '<button type="button" class="lang-btn" data-lang="' + code + '" aria-pressed="' + pressed + '">' + label + '</button>';
+        }).join('');
+
+        langBar.querySelectorAll('button[data-lang]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const next = btn.getAttribute('data-lang');
+            try { localStorage.setItem(LSK_LANG, next); } catch (e) {}
+            renderLang(next);
+          });
+        });
+
+        // Static i18n nodes
+        document.querySelectorAll('[data-i18n]').forEach(function (el) {
+          const key = el.getAttribute('data-i18n');
+          if (dict[key] !== undefined) el.textContent = dict[key];
+        });
+
+        // 9-Stage Hero Progress
+        stageBars.innerHTML = dict.stages.map(function (_, i) {
+          const cls = i < 5 ? 'stage-bar done' : (i === 5 ? 'stage-bar now' : 'stage-bar');
+          return '<div class="' + cls + '"></div>';
+        }).join('');
+
+        stageLabels.innerHTML = dict.stages.map(function (label) {
+          return '<span>' + escapeHtml(label) + '</span>';
+        }).join('');
+
+        stageNow.textContent = '6 / 9 · ' + dict.stages[5];
+        stageNext.textContent = (isRtl ? '← ' : '→ ') + dict.stages[6];
+
+        // Facts strip
+        factsGrid.innerHTML = dict.facts.map(function (item) {
+          return '<div class="fact-item"><p class="fact-num">' + escapeHtml(item[0]) + '</p><p class="fact-txt">' + escapeHtml(item[1]) + '</p></div>';
+        }).join('');
+
+        // Features
+        const checkSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        featGrid.innerHTML = dict.feats.map(function (item) {
+          return '<li class="feat-card"><span class="feat-icon">' + checkSvg + '</span><h3>' + escapeHtml(item[0]) + '</h3><p>' + escapeHtml(item[1]) + '</p></li>';
+        }).join('');
+
+        // Driver bullets
+        driverList.innerHTML = dict.drv.map(function (item) {
+          return '<li><span class="driver-dot" aria-hidden="true"></span><span><strong>' + escapeHtml(item[0]) + '</strong> ' + escapeHtml(item[1]) + '</span></li>';
+        }).join('');
+
+        // Steps
+        stepsList.innerHTML = dict.steps.map(function (item, idx) {
+          return '<li class="step-item"><span class="step-num">' + (idx + 1) + '</span><h3>' + escapeHtml(item[0]) + '</h3><p>' + escapeHtml(item[1]) + '</p></li>';
+        }).join('');
+      }
+
+      renderLang(currentLang);
+      sendAnalytics('pageview', {}, false);
+
+      /* =====================================================================
+         ACCESSIBLE FORM VALIDATION & SUBMISSION
+         (Modern Web Guidance: validate on blur & submit, clear on input,
+          sync aria-invalid + aria-describedby, focus first invalid field)
+         ===================================================================== */
+      const form = document.getElementById('muraciet-form');
+      const fCo = document.getElementById('f-co');
+      const fEmail = document.getElementById('f-email');
+      const fTel = document.getElementById('f-tel');
+      const fTrips = document.getElementById('f-trips');
+      const fWebsite = document.getElementById('f-website');
+      const formAlert = document.getElementById('form-alert');
+      const submitBtn = document.getElementById('submit-btn');
+      const successBox = document.getElementById('success-box');
+      const testNotice = document.getElementById('test-notice');
+      const againBtn = document.getElementById('again-btn');
+      const announcer = document.getElementById('a11y-announcer');
+
+      const fields = [fCo, fEmail, fTel, fTrips];
+      const touched = new WeakSet();
+      let isSubmitting = false;
+
+      function validateField(el) {
+        const dict = T[currentLang];
+        const v = el.value.trim();
+        let errMsg = '';
+        if (el === fCo) {
+          if (!v) errMsg = dict.eReq;
+        } else if (el === fEmail) {
+          if (!v) errMsg = dict.eReq;
+          else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) errMsg = dict.eMail;
+        } else if (el === fTel) {
+          const digits = v.replace(/\D/g, '');
+          if (!v) errMsg = dict.eReq;
+          else if (!/^\+?[\d\s().-]+$/.test(v) || digits.length < 9 || digits.length > 15) errMsg = dict.ePhone;
+        } else if (el === fTrips) {
+          if (!v) errMsg = dict.eReq;
+          else if (!/^\d{1,6}$/.test(v) || Number(v) < 1) errMsg = dict.eTrips;
+        }
+        return errMsg;
+      }
+
+      function applyFieldState(el, showErr, announce) {
+        const errId = el.getAttribute('data-error');
+        const errEl = errId ? document.getElementById(errId) : null;
+        const msg = showErr ? validateField(el) : '';
+
+        el.classList.toggle('is-invalid', !!msg);
+        el.setAttribute('aria-invalid', msg ? 'true' : 'false');
+
+        const baseIds = (el.getAttribute('aria-describedby') || '')
+          .split(/\s+/)
+          .filter(function (id) { return id && id !== errId; });
+        if (msg && errId) baseIds.push(errId);
+        if (baseIds.length) el.setAttribute('aria-describedby', baseIds.join(' '));
+        else el.removeAttribute('aria-describedby');
+
+        if (errEl) {
+          if (msg) errEl.textContent = msg;
+          errEl.classList.toggle('show', !!msg);
+        }
+
+        if (announce && msg && announcer) {
+          announcer.textContent = '';
+          setTimeout(function () { announcer.textContent = msg; }, 250);
+        }
+        return !msg;
+      }
+
+      fields.forEach(function (el) {
+        el.addEventListener('blur', function () {
+          if (touched.has(el)) applyFieldState(el, true, true);
+        });
+        el.addEventListener('input', function () {
+          touched.add(el);
+          hasInteracted = true;
+          formAlert.hidden = true;
+          if (el.getAttribute('aria-invalid') === 'true') {
+            applyFieldState(el, true, false);
+          }
+        });
+      });
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (isSubmitting) return;
+        hasInteracted = true;
+        formAlert.hidden = true;
+
+        // Honeypot check
+        if (fWebsite && fWebsite.value.trim()) {
+          form.hidden = true;
+          successBox.hidden = false;
+          return;
+        }
+
+        let firstInvalid = null;
+        fields.forEach(function (el) {
+          touched.add(el);
+          const ok = applyFieldState(el, true, false);
+          if (!ok && !firstInvalid) firstInvalid = el;
+        });
+
+        if (firstInvalid) {
+          firstInvalid.focus();
+          return;
+        }
+
+        const dict = T[currentLang];
+        const payload = {
+          company: fCo.value.replace(/\s+/g, ' ').trim(),
+          email: fEmail.value.trim(),
+          phone: fTel.value.trim(),
+          trips: Number(fTrips.value.trim()),
+          lang: currentLang.toUpperCase(),
+          at: new Date().toISOString(),
+          referrer: document.referrer || undefined,
+          utmSource: utmParams.utmSource,
+          utmMedium: utmParams.utmMedium,
+          utmCampaign: utmParams.utmCampaign,
+          website: '',
+        };
+
+        if (!CFG.MURACIET_URL) {
+          try {
+            const list = JSON.parse(localStorage.getItem(LSK_TEST_APPS) || '[]');
+            list.push(Object.assign({ id: 'w' + Date.now() }, payload));
+            localStorage.setItem(LSK_TEST_APPS, JSON.stringify(list));
+          } catch (err) {
+            formAlert.textContent = dict.eSend;
+            formAlert.hidden = false;
+            return;
+          }
+          form.hidden = true;
+          testNotice.hidden = false;
+          successBox.hidden = false;
+          return;
+        }
+
+        isSubmitting = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = dict.fBusy;
+
+        try {
+          const resp = await fetch(CFG.MURACIET_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            mode: 'cors',
+          });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+          sendAnalytics('store_click', { storeTarget: 'application_submit' }, false);
+          form.hidden = true;
+          testNotice.hidden = true;
+          successBox.hidden = false;
+          successBox.setAttribute('tabindex', '-1');
+          successBox.focus();
+        } catch (err) {
+          formAlert.textContent = dict.eSend;
+          formAlert.hidden = false;
+        } finally {
+          isSubmitting = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = T[currentLang].fBtn;
+        }
+      });
+
+      againBtn.addEventListener('click', function () {
+        form.reset();
+        fields.forEach(function (el) {
+          touched.delete(el);
+          applyFieldState(el, false, false);
+        });
+        formAlert.hidden = true;
+        successBox.hidden = true;
+        form.hidden = false;
+        fCo.focus();
+      });
+    })();
+  </script>
+</body>
+</html>

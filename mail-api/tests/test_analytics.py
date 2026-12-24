@@ -171,6 +171,17 @@ class TestLandingAnalyticsClassifier(unittest.TestCase):
         self.assertFalse(rl.allow("v1"))
         self.assertTrue(rl.allow("v2"))
 
+    def test_multi_site_normalization_and_business_days(self):
+        from app.landing_analytics import add_business_days_baku, normalize_site_host
+
+        self.assertEqual(normalize_site_host("logistics.uyol.app"), "logistics.uyol.app")
+        self.assertEqual(normalize_site_host(None, "https://logistics.uyol.app"), "logistics.uyol.app")
+        self.assertEqual(normalize_site_host("www.uyol.app"), "uyol.app")
+        self.assertEqual(normalize_site_host(""), "uyol.app")
+        # Friday 2026-12-25 -> +2 business days = Tuesday 2026-12-29
+        fri = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
+        self.assertEqual(add_business_days_baku(2, fri), "2026-12-29")
+
 
 class TestAggregationScenariosMockedDB(unittest.TestCase):
     """Test empty data, large data, and single-region scenarios without touching live DB."""

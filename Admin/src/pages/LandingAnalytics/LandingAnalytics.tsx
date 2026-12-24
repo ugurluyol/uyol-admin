@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ResponsiveContainer,
@@ -30,7 +31,7 @@ import {
   Minus,
   Info,
 } from 'lucide-react';
-import { statsApi } from '../../api/stats.api';
+import { statsApi, type LandingSiteFilter } from '../../api/stats.api';
 import Card from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
 import Skeleton from '../../components/ui/Skeleton';
@@ -84,48 +85,69 @@ const DEVICE_LABELS: Record<string, string> = {
   unknown: 'Naməlum',
 };
 
+const SITE_OPTIONS: { id: LandingSiteFilter; label: string }[] = [
+  { id: 'all', label: 'Bütün saytlar' },
+  { id: 'uyol.app', label: 'uyol.app' },
+  { id: 'logistics.uyol.app', label: 'logistics.uyol.app' },
+];
+
 export const LandingAnalytics: React.FC = () => {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawSite = (searchParams.get('site') || 'all') as LandingSiteFilter;
+  const site: LandingSiteFilter =
+    rawSite === 'uyol.app' || rawSite === 'logistics.uyol.app' ? rawSite : 'all';
+
+  const setSite = (next: LandingSiteFilter) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'all') nextParams.delete('site');
+    else nextParams.set('site', next);
+    setSearchParams(nextParams, { replace: true });
+  };
+
   const [filters, updateFilters, apiParams] = useUrlAnalyticsFilters('30d', 'day');
   const [refreshTick, setRefreshTick] = useState(0);
 
   const qOpts = { retry: 1, staleTime: 30_000 };
 
   const summaryQ = useQuery({
-    queryKey: ['landing-summary', apiParams.from, apiParams.to, refreshTick],
+    queryKey: ['landing-summary', site, apiParams.from, apiParams.to, refreshTick],
     queryFn: () =>
       statsApi.getLandingSummary({
         from: apiParams.from,
         to: apiParams.to,
+        site,
         refresh: refreshTick > 0,
       }),
     ...qOpts,
   });
 
   const tsQ = useQuery({
-    queryKey: ['landing-ts', apiParams, refreshTick],
+    queryKey: ['landing-ts', site, apiParams, refreshTick],
     queryFn: () =>
-      statsApi.getLandingTimeseries({ ...apiParams, refresh: refreshTick > 0 }),
+      statsApi.getLandingTimeseries({ ...apiParams, site, refresh: refreshTick > 0 }),
     ...qOpts,
   });
 
   const geoQ = useQuery({
-    queryKey: ['landing-geo', apiParams.from, apiParams.to, refreshTick],
+    queryKey: ['landing-geo', site, apiParams.from, apiParams.to, refreshTick],
     queryFn: () =>
       statsApi.getLandingGeo({
         from: apiParams.from,
         to: apiParams.to,
+        site,
         refresh: refreshTick > 0,
       }),
     ...qOpts,
   });
 
   const brkQ = useQuery({
-    queryKey: ['landing-brk', apiParams.from, apiParams.to, refreshTick],
+    queryKey: ['landing-brk', site, apiParams.from, apiParams.to, refreshTick],
     queryFn: () =>
       statsApi.getLandingBreakdown({
         from: apiParams.from,
         to: apiParams.to,
+        site,
         refresh: refreshTick > 0,
       }),
     ...qOpts,
@@ -133,8 +155,8 @@ export const LandingAnalytics: React.FC = () => {
 
   // Real-time last 30 minutes (auto-refreshes every 30s)
   const rtQ = useQuery({
-    queryKey: ['landing-realtime'],
-    queryFn: () => statsApi.getLandingRealtime(),
+    queryKey: ['landing-realtime', site],
+    queryFn: () => statsApi.getLandingRealtime(site),
     refetchInterval: 30_000,
     retry: 1,
   });
@@ -187,10 +209,16 @@ export const LandingAnalytics: React.FC = () => {
       bg: 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400',
     },
     {
-      label: 'App Store / Google Play klik',
+      label:
+        site === 'logistics.uyol.app'
+          ? 'Daxil ol & Müraciət klikləri'
+          : 'Mağaza / CTA klikləri',
       val: formatAzNumber(c?.storeClicks.value ?? 0),
       pct: c?.storeClicks.changePct ?? 0,
-      sub: `App Store: ${c?.storeClicks.appStore ?? 0} • Play: ${c?.storeClicks.googlePlay ?? 0}`,
+      sub:
+        site === 'logistics.uyol.app'
+          ? `Daxil ol: ${c?.storeClicks.loginClicks ?? 0} • Müraciət: ${c?.storeClicks.applicationSubmits ?? 0}`
+          : `App Store: ${c?.storeClicks.appStore ?? 0} • Play: ${c?.storeClicks.googlePlay ?? 0} • Daxil ol: ${c?.storeClicks.loginClicks ?? 0}`,
       icon: Smartphone,
       bg: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400',
     },
@@ -211,16 +239,33 @@ export const LandingAnalytics: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50 flex items-center gap-2.5">
               <Globe className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-              Landing Analitikası (uyol.app)
+              Landing Analitikası ({site === 'all' ? 'uyol.app & logistics.uyol.app' : site})
             </h2>
             <Badge variant="success">Cookie-siz • Privacy-first</Badge>
           </div>
           <p className="text-sm text-slate-400 mt-1">
-            İki qatlı toplama: Nginx server mirror (bot/AI crawler daxil) + &lt;2KB client beacon (real insan, sessiya, mağaza klikləri).
+            İki qatlı toplama: Nginx server mirror (bot/AI crawler daxil) + &lt;2KB client beacon (real insan, sessiya, mağaza / daxil ol / müraciət klikləri).
           </p>
+          {/* Multi-site domain selector */}
+          <div className="flex flex-wrap items-center gap-1.5 mt-3">
+            {SITE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSite(opt.id)}
+                className={`px-3.5 py-1.5 rounded-[10px] text-xs font-semibold transition-colors ${
+                  site === opt.id
+                    ? 'bg-[#1E1E1E] text-[#DDF32C] border border-[#1E1E1E]'
+                    : 'bg-[#FCFCFC] dark:bg-[#262626] text-[#3A3A3A] dark:text-[#CCCCCC] border border-[#E6E6E6] dark:border-[#333333] hover:border-[#1E1E1E]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* 9. Real-time Active Visitors Pill */}

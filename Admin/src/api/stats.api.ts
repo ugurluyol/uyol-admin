@@ -16,6 +16,8 @@ analyticsClient.interceptors.request.use((config: InternalAxiosRequestConfig) =>
 export type GroupBy = 'day' | 'week' | 'month';
 export type DatePreset = '7d' | '30d' | '3m' | '12m' | 'ytd' | 'custom';
 
+export type LandingSiteFilter = 'all' | 'uyol.app' | 'logistics.uyol.app';
+
 export interface StatsFilterParams {
   from?: string;
   to?: string;
@@ -23,6 +25,39 @@ export interface StatsFilterParams {
   regions?: number[];
   compare?: boolean;
   refresh?: boolean;
+  site?: LandingSiteFilter | string;
+}
+
+export interface LogisticsApplicationItem {
+  id: string;
+  dbId: number;
+  appCode: string;
+  co: string;
+  company: string;
+  email: string;
+  phone: string;
+  trips: number;
+  lang: string;
+  st: 'new' | 'call' | 'offer' | 'sign' | 'inv' | 'active' | 'lost';
+  status: 'new' | 'call' | 'offer' | 'sign' | 'inv' | 'active' | 'lost';
+  at: string;
+  createdAt: string;
+  due: string;
+  note: string;
+  referrerDomain: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  countryCode: string;
+  city: string;
+  linkedCompanyId: string | null;
+  source: 'live_landing';
+}
+
+export interface LogisticsApplicationsResponse {
+  items: LogisticsApplicationItem[];
+  stageCounts: Record<string, number>;
+  total: number;
 }
 
 export interface KpiCardMetric {
@@ -118,7 +153,12 @@ export interface LandingSummaryResponse {
     humanViews: KpiCardMetric;
     botViews: KpiCardMetric;
     avgSessionSec: KpiCardMetric;
-    storeClicks: KpiCardMetric & { appStore: number; googlePlay: number };
+    storeClicks: KpiCardMetric & {
+      appStore: number;
+      googlePlay: number;
+      loginClicks?: number;
+      applicationSubmits?: number;
+    };
   };
   conversionRatePct: number;
   previousConversionRatePct: number;
@@ -164,6 +204,7 @@ function buildQuery(params: StatsFilterParams) {
     regions: params.regions && params.regions.length > 0 ? params.regions.join(',') : undefined,
     compare: params.compare ? true : undefined,
     refresh: params.refresh ? true : undefined,
+    site: params.site && params.site !== 'all' ? params.site : undefined,
   };
 }
 
@@ -265,10 +306,28 @@ export const statsApi = {
     return res.data;
   },
 
-  getLandingRealtime: async (): Promise<LandingRealtimeResponse> => {
+  getLandingRealtime: async (site?: LandingSiteFilter | string): Promise<LandingRealtimeResponse> => {
     const res = await analyticsClient.get<LandingRealtimeResponse>(
-      '/admin/landing-analytics/realtime'
+      '/admin/landing-analytics/realtime',
+      { params: site && site !== 'all' ? { site } : undefined }
     );
+    return res.data;
+  },
+
+  // Live Logistics Landing Applications (logistics.uyol.app -> PostgreSQL)
+  getLogisticsApplications: async (status?: string): Promise<LogisticsApplicationsResponse> => {
+    const res = await analyticsClient.get<LogisticsApplicationsResponse>(
+      '/admin/logistics/applications',
+      { params: status && status !== 'all' ? { status } : undefined }
+    );
+    return res.data;
+  },
+
+  updateLogisticsApplication: async (
+    dbId: number,
+    payload: { status?: string; note?: string; linkedCompanyId?: string | null }
+  ): Promise<{ ok: boolean; dbId: number; status: string; note: string }> => {
+    const res = await analyticsClient.patch(`/admin/logistics/applications/${dbId}`, payload);
     return res.data;
   },
 };
