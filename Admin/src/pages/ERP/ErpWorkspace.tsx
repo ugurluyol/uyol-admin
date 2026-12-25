@@ -76,12 +76,14 @@ import {
 import RoadDocumentModal, { type RoadDocSpec } from './RoadDocumentModal';
 import { LogisticsLeadsTab } from './LogisticsLeadsTab';
 import { LogisticsLandingStatsTab } from './LogisticsLandingStatsTab';
+import { ErpGlobalRolesTab } from './ErpGlobalRolesTab';
 
 type ErpSectionKey =
   | 'overview'
   | 'requests'
   | 'landing-stats'
   | 'tenants'
+  | 'global-roles'
   | 'invoices'
   | 'payments'
   | 'drivers'
@@ -133,6 +135,14 @@ const SECTIONS: {
     title: 'Şirkətlər & Biznes Admin',
     description: 'Canlı Biznes Admin hesabları, 1 aylıq 10 servis icazələri və Road SaaS şirkət balansı, tarif, reys və modulları.',
     icon: Building2,
+    group: 'core',
+  },
+  {
+    key: 'global-roles',
+    path: '/erp/global-roles',
+    title: 'Qlobal Rollar & İcazələr',
+    description: 'Bütün ERP şirkətləri üçün standart qlobal rollar və dinamik atomar icazə matrisi (şirkət rollarına müdaxilə yoxdur).',
+    icon: ShieldCheck,
     group: 'core',
   },
   {
@@ -624,6 +634,10 @@ export const ErpWorkspace: React.FC = () => {
             />
           )}
         </div>
+      )}
+
+      {activeSection.key === 'global-roles' && (
+        <ErpGlobalRolesTab onOpenConnectAccounts={() => navigate('/admin/accounts')} />
       )}
 
       {activeSection.key === 'invoices' && (
