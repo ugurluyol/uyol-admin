@@ -910,7 +910,7 @@ export const ErpGlobalRolesTab: React.FC<ErpGlobalRolesTabProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-semibold text-[#1E1E1E] dark:text-[#F2F2F2]">
-                    Atomar İcazə Matrisi ({categories.length} kateqoriya · {permissions.length}{' '}
+                    Atomar İcazə Matrisi ({categories.length} kateqoriya · {kpis.totalPermissions}{' '}
                     icazə)
                   </h4>
                   {!selectedRole.locked && isDirty && (

@@ -69,29 +69,59 @@ export interface GlobalRoleInUseConflict {
   message: string;
 }
 
+export interface PermissionSensitivityInfo {
+  level: 'critical_delete' | 'sensitive';
+  label: string;
+  tooltip: string;
+}
+
 /**
- * Sensitive permission keys highlighted with a visual warning badge in the matrix
+ * Sensitive / critical permission keys highlighted with a visual warning badge in the matrix
  * (purely visual highlighting — the actual permission list is NEVER hardcoded and
  * is always loaded dynamically from GET /api/v1/admin/global-roles/permissions-catalog).
  */
-export function isSensitivePermissionKey(key: string): boolean {
+export function getPermissionSensitivity(key: string): PermissionSensitivityInfo | null {
   const k = (key || '').toLowerCase();
+
+  // Critical destructive / schema-deletion permissions
+  if (k === 'tables.columns.delete') {
+    return {
+      level: 'critical_delete',
+      label: 'Kritik / Silmə',
+      tooltip: 'Cədvəl sütununu və həmin sütundakı DB datalarını silmə icazəsi',
+    };
+  }
+  if (k.includes('roles.delete') || k.includes('users.delete')) {
+    return {
+      level: 'critical_delete',
+      label: 'Kritik / Silmə',
+      tooltip: 'Kritik silmə əməliyyatı',
+    };
+  }
+
+  // Sensitive financial / administrative permissions
   if (
     k === 'admin.balance.view' ||
     k === 'admin.balance.topup' ||
-    k === 'hr.payroll.transfer'
-  ) {
-    return true;
-  }
-  return (
+    k === 'hr.payroll.transfer' ||
     k.includes('balance') ||
     k.includes('payroll.transfer') ||
     k.includes('payroll.approve') ||
     k.includes('cash.transfer') ||
-    k.includes('roles.delete') ||
     k.includes('roles.manage') ||
-    k.includes('users.delete') ||
     k.includes('schema.manage') ||
     k.includes('billing')
-  );
+  ) {
+    return {
+      level: 'sensitive',
+      label: 'Həssas',
+      tooltip: 'Həssas maliyyə, balans və ya inzibati icazə',
+    };
+  }
+
+  return null;
+}
+
+export function isSensitivePermissionKey(key: string): boolean {
+  return getPermissionSensitivity(key) !== null;
 }

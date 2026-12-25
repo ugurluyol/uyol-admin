@@ -18,7 +18,7 @@ import type {
   ErpAtomicPermission,
   ErpPermissionCategory,
 } from '../../types/erpGlobalRoles';
-import { isSensitivePermissionKey } from '../../types/erpGlobalRoles';
+import { getPermissionSensitivity } from '../../types/erpGlobalRoles';
 
 interface AtomicPermissionMatrixProps {
   categories: ErpPermissionCategory[];
@@ -279,7 +279,11 @@ export const AtomicPermissionMatrix: React.FC<AtomicPermissionMatrixProps> = ({
           <span className="inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-300 font-medium">
             <AlertTriangle className="h-3 w-3 inline" /> Həssas
           </span>{' '}
-          nişanlı icazələr maliyyə/balans/maaş əməliyyatlarını əhatə edir.
+          (maliyyə/balans/maaş) və{' '}
+          <span className="inline-flex items-center gap-0.5 text-red-700 dark:text-red-300 font-medium">
+            <AlertTriangle className="h-3 w-3 inline" /> Kritik / Silmə
+          </span>{' '}
+          (DB sütunu və data silmə) nişanlı icazələri diqqətlə təyin edin.
         </span>
       </div>
 
@@ -383,7 +387,9 @@ export const AtomicPermissionMatrix: React.FC<AtomicPermissionMatrixProps> = ({
                   >
                     {group.matchedItems.map((perm) => {
                       const checked = selectedSet.has(perm.key);
-                      const sensitive = isSensitivePermissionKey(perm.key);
+                      const sensitivity = getPermissionSensitivity(perm.key);
+                      const isCriticalDelete = sensitivity?.level === 'critical_delete';
+                      const isSensitive = sensitivity?.level === 'sensitive';
                       const isAutoEmail = perm.key === 'email.inbox.use';
 
                       return (
@@ -393,10 +399,14 @@ export const AtomicPermissionMatrix: React.FC<AtomicPermissionMatrixProps> = ({
                             readOnly ? 'cursor-default' : 'cursor-pointer'
                           } ${
                             checked
-                              ? sensitive
+                              ? isCriticalDelete
+                                ? 'bg-red-500/8 dark:bg-red-500/14 border-red-500/70 dark:border-red-500/60'
+                                : isSensitive
                                 ? 'bg-amber-500/8 dark:bg-amber-500/12 border-amber-400/70 dark:border-amber-500/50'
                                 : 'bg-[#DDF32C]/14 dark:bg-[#DDF32C]/10 border-[#1E1E1E]/35 dark:border-[#DDF32C]/60'
-                              : sensitive
+                              : isCriticalDelete
+                              ? 'bg-[#FCFCFC] dark:bg-[#1E1E1E] border-red-300/70 dark:border-red-500/30 hover:border-red-400'
+                              : isSensitive
                               ? 'bg-[#FCFCFC] dark:bg-[#1E1E1E] border-amber-300/60 dark:border-amber-500/25 hover:border-amber-400'
                               : 'bg-[#FCFCFC] dark:bg-[#1E1E1E] border-[#E6E6E6] dark:border-[#333333] hover:border-[#CCCCCC] dark:hover:border-[#4A4A4A]'
                           }`}
@@ -413,13 +423,17 @@ export const AtomicPermissionMatrix: React.FC<AtomicPermissionMatrixProps> = ({
                               <span className="text-xs font-semibold text-[#1E1E1E] dark:text-[#F2F2F2] leading-snug">
                                 {perm.label}
                               </span>
-                              {sensitive && (
+                              {sensitivity && (
                                 <span
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
-                                  title="Həssas maliyyə/inzibati icazə"
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                                    isCriticalDelete
+                                      ? 'bg-red-500/15 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                                      : 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                  }`}
+                                  title={sensitivity.tooltip}
                                 >
                                   <AlertTriangle className="h-2.5 w-2.5" />
-                                  Həssas
+                                  {sensitivity.label}
                                 </span>
                               )}
                               {isAutoEmail && (
