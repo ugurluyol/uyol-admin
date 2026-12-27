@@ -57,7 +57,7 @@ ERP_CATALOG_URL = os.getenv("ERP_CATALOG_URL", f"{ERP_BASE_URL}/svc/admin/api/v1
 ERP_SERVICE_ID_RE = re.compile(r"^[a-z0-9_-]{2,40}$")
 FALLBACK_ERP_SERVICES = (
     "admin", "logistics", "tasks", "finance", "hr",
-    "crm", "legal", "analytics", "email", "road", "webpage", "maru",
+    "crm", "legal", "analytics", "email", "road", "webpage", "maru", "studio",
 )
 
 

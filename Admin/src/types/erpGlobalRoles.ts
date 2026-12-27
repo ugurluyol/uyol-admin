@@ -91,6 +91,20 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
       tooltip: 'Cədvəl sütununu və həmin sütundakı DB datalarını silmə icazəsi',
     };
   }
+  if (k === 'studio.modules.delete') {
+    return {
+      level: 'critical_delete',
+      label: 'Kritik / Silmə',
+      tooltip: 'Özəl ERP bölməsini və onun konfiqurasiyasını silmə icazəsi',
+    };
+  }
+  if (k === 'tables.custom.delete') {
+    return {
+      level: 'critical_delete',
+      label: 'Kritik / Silmə',
+      tooltip: 'Yaradılmış özəl cədvəli və daxilindəki məlumatları silmə icazəsi',
+    };
+  }
   if (k.includes('roles.delete') || k.includes('users.delete')) {
     return {
       level: 'critical_delete',
@@ -104,6 +118,7 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
     k === 'admin.balance.view' ||
     k === 'admin.balance.topup' ||
     k === 'hr.payroll.transfer' ||
+    k === 'studio.modules.permissions' ||
     k.includes('balance') ||
     k.includes('payroll.transfer') ||
     k.includes('payroll.approve') ||
@@ -115,7 +130,10 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
     return {
       level: 'sensitive',
       label: 'Həssas',
-      tooltip: 'Həssas maliyyə, balans və ya inzibati icazə',
+      tooltip:
+        k === 'studio.modules.permissions'
+          ? 'Özəl bölmənin rol icazələrini idarə etmə icazəsi'
+          : 'Həssas maliyyə, balans və ya inzibati icazə',
     };
   }
 

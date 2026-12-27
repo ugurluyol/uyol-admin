@@ -14,7 +14,10 @@ export interface ErpPlatformService {
   description: string;
   defaultDurationMonths: number;
   licensable: boolean;
+  sellable?: boolean;
+  ownerOnly?: boolean;
   status: string;
+  sections?: Record<string, string>;
   /** True when preserved from existing account.metadata.serviceLicenses even if absent from live catalog */
   isLegacy?: boolean;
 }
@@ -43,7 +46,7 @@ export type BusinessServiceLicenseMap = Record<string, BusinessServiceLicense>;
 export const ERP_SERVICE_ID_REGEX = /^[a-z0-9_-]{2,40}$/;
 
 /**
- * Fallback 12-service catalog used ONLY when logistics.uyol.app is temporarily unreachable
+ * Fallback service catalog used ONLY when logistics.uyol.app is temporarily unreachable
  * and no previously cached catalog exists in memory or localStorage.
  */
 export const FALLBACK_ERP_SERVICES: ErpPlatformService[] = [
@@ -202,6 +205,25 @@ export const FALLBACK_ERP_SERVICES: ErpPlatformService[] = [
     defaultDurationMonths: 1,
     licensable: true,
     status: 'active',
+  },
+  {
+    id: 'studio',
+    code: '15-studio',
+    order: 15,
+    port: 8015,
+    name: 'Modul Studiyası (No-Code ERP Builder)',
+    shortName: 'Modul Studiyası',
+    category: 'İdarəetmə & Təhlükəsizlik',
+    description: 'Kod yazmadan 5 addımda şirkətə özəl ERP bölmələri, cədvəllər (sıfırdan və ya Excel yükləyərək), iş tapşırıqları, qrafiklər və rol icazələri yaratmaq üçün studiya.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    sellable: true,
+    ownerOnly: false,
+    status: 'active',
+    sections: {
+      modules: 'Özəl Bölmələr & Sihirbaz',
+      templates: 'Hazır Şablonlar',
+    },
   },
 ];
 

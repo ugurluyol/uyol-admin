@@ -23,7 +23,7 @@ export const ERP_CATALOG_URL: string =
   (import.meta.env.VITE_ERP_CATALOG_URL as string | undefined)?.trim() ||
   'https://logistics.uyol.app/svc/admin/api/v1/platform/services';
 
-const ERP_CATALOG_CACHE_KEY = 'uyol_erp_services_catalog_v1';
+const ERP_CATALOG_CACHE_KEY = 'uyol_erp_services_catalog_v2';
 const ERP_CATALOG_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 let catalogMemCache: { result: ErpServiceCatalogResult; expiresAt: number } | null = null;
@@ -41,6 +41,17 @@ function normalizePlatformServices(rawServices: unknown): ErpPlatformService[] {
     seen.add(id);
     const order = typeof rec.order === 'number' ? rec.order : normalized.length;
     const name = String(rec.name || rec.shortName || id).trim();
+    const rawSections = rec.sections;
+    let sections: Record<string, string> | undefined;
+    if (rawSections && typeof rawSections === 'object' && !Array.isArray(rawSections)) {
+      const cleaned: Record<string, string> = {};
+      for (const [secKey, secVal] of Object.entries(rawSections as Record<string, unknown>)) {
+        if (typeof secVal === 'string' && secVal.trim()) {
+          cleaned[secKey] = secVal.trim();
+        }
+      }
+      if (Object.keys(cleaned).length > 0) sections = cleaned;
+    }
     normalized.push({
       id,
       code: String(rec.code || id).trim(),
@@ -52,7 +63,10 @@ function normalizePlatformServices(rawServices: unknown): ErpPlatformService[] {
       description: String(rec.description || '').trim(),
       defaultDurationMonths: Math.max(1, Number(rec.defaultDurationMonths) || 1),
       licensable: rec.licensable !== false,
+      ...(typeof rec.sellable === 'boolean' ? { sellable: rec.sellable } : {}),
+      ...(typeof rec.ownerOnly === 'boolean' ? { ownerOnly: rec.ownerOnly } : {}),
       status: String(rec.status || 'active').trim(),
+      ...(sections ? { sections } : {}),
     });
   }
   return normalized.sort((a, b) => a.order - b.order);
@@ -199,7 +213,7 @@ export const erpApi = {
       };
     }
 
-    // 4) Built-in 12-service fallback so UI never crashes
+    // 4) Built-in fallback catalog so UI never crashes
     return {
       platform: 'U YOL ERP',
       version: 'fallback',
@@ -207,7 +221,7 @@ export const erpApi = {
       services: FALLBACK_ERP_SERVICES,
       source: 'fallback',
       fetchedAt: new Date().toISOString(),
-      error: lastErr || 'ERP serveri müvəqqəti əlçatmazdır — ehtiyat 12 servislik kataloq göstərilir',
+      error: lastErr || `ERP serveri müvəqqəti əlçatmazdır — ehtiyat ${FALLBACK_ERP_SERVICES.length} servislik kataloq göstərilir`,
     };
   },
 

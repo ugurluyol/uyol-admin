@@ -1040,6 +1040,18 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                           {svc.category}
                           {svc.description ? ` — ${svc.description}` : ''}
                         </p>
+                        {svc.sections && Object.keys(svc.sections).length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            {Object.entries(svc.sections).map(([secKey, secLabel]) => (
+                              <span
+                                key={secKey}
+                                className="px-1.5 py-0.5 rounded bg-[#F2F2F7] dark:bg-[#2C2C2C] text-[10px] font-medium text-[#525252] dark:text-[#CCCCCC]"
+                              >
+                                {secLabel}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {lic?.expiresAt && st.state !== 'inactive' ? (
                           <p className="text-[11px] text-[#666666] dark:text-[#B5B5B5]">
                             Başlama: {formatAzShortDate(lic.grantedAt)} · Bitmə: <strong>{formatAzShortDate(lic.expiresAt)}</strong>

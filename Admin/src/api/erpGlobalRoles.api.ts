@@ -187,10 +187,22 @@ export function extractGlobalRolesError(
 
 export const erpGlobalRolesApi = {
   getPermissionsCatalog: async (): Promise<ErpPermissionsCatalogResponse> => {
-    const { data } = await globalRolesClient.get<ErpPermissionsCatalogResponse>(
-      '/api/v1/admin/global-roles/permissions-catalog',
-    );
-    return data;
+    try {
+      const { data } = await globalRolesClient.get<ErpPermissionsCatalogResponse>(
+        '/api/v1/admin/global-roles/permissions-catalog',
+      );
+      return data;
+    } catch (primaryErr) {
+      // Fallback to public/auth permissions catalog if admin catalog endpoint is unavailable
+      try {
+        const { data } = await globalRolesClient.get<ErpPermissionsCatalogResponse>(
+          '/api/v1/auth/permissions-catalog',
+        );
+        return data;
+      } catch {
+        throw primaryErr;
+      }
+    }
   },
 
   listGlobalRoles: async (includeLocked = true): Promise<ErpGlobalRolesListResponse> => {
