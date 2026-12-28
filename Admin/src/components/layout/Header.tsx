@@ -9,12 +9,14 @@ import {
   Headset,
   CheckSquare,
   ArrowLeftRight,
+  Server,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePanelMode } from '../../context/PanelModeContext';
 import { headlessMailApi } from '../../api/headlessMail.api';
 import { supportApi } from '../../api/support.api';
 import { tasksApi } from '../../api/tasks.api';
+import { monitoringApi } from '../../api/monitoring.api';
 
 interface HeaderProps {
   onMenuClick: () => void;
@@ -58,6 +60,18 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
 
   const supportWaitingCount = supportQueueStats?.waitingCount ?? 0;
 
+  // Live 4-server health status dot & alert badge in Topbar (SuperAdmin only)
+  const { data: monitorSummary } = useQuery({
+    queryKey: ['monitoring-summary-topbar'],
+    queryFn: () => monitoringApi.getSummary(),
+    enabled: isSuperAdmin,
+    refetchInterval: 15000,
+    retry: false,
+  });
+
+  const monitorOverall = monitorSummary?.overallStatus || 'healthy';
+  const monitorAlertCount = monitorSummary?.totals?.activeAlerts ?? 0;
+
   const getPageTitle = () => {
     const path = location.pathname;
     if (path.startsWith('/erp/tenants')) return 'ERP — Şirkətlər & Biznes Adminlər';
@@ -76,6 +90,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     if (path === '/mail') return 'E-mail';
     if (path === '/mail/accounts') return 'Mail İdarəetmə Mərkəzi';
     if (path === '/admin/accounts') return 'Mərkəzi Hesablar (accounts.uyol.app)';
+    if (path.startsWith('/admin/servers')) return 'Serverlər — Real-Time Monitorinq';
     if (path.startsWith('/support')) return 'Canlı Dəstək';
     if (path.startsWith('/ocm/bookings')) return 'Gedişlər (U-Yol)';
     if (path.startsWith('/ocm/packages')) return 'Bağlamalar (U-Send)';
@@ -107,6 +122,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const isTasksActive = location.pathname.startsWith('/tasks');
   const isMailActive = location.pathname.startsWith('/mail');
   const isSupportActive = location.pathname.startsWith('/support');
+  const isServersActive = location.pathname.startsWith('/admin/servers');
 
   const handleTogglePanel = () => {
     if (panelMode === 'uyol') {
@@ -147,6 +163,47 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
           >
             <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{panelMode === 'uyol' ? 'ERP' : 'UYOL'}</span>
+          </button>
+        )}
+
+        {/* SuperAdmin-only Real-Time Server Monitoring (Icon + Label + Live Status Dot) */}
+        {isSuperAdmin && (
+          <button
+            type="button"
+            onClick={() => navigate('/admin/servers')}
+            title="4 Serverin Real-Time Texniki Vəziyyəti"
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#DDF32C] ${
+              isServersActive
+                ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                : 'text-[#3A3A3A] dark:text-[#CCCCCC] hover:bg-[#F2F2F2] dark:hover:bg-[#2A2A2A]'
+            }`}
+          >
+            <span className="relative flex items-center">
+              <Server className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span
+                className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-1 ring-white dark:ring-[#1E1E1E] ${
+                  monitorOverall === 'critical'
+                    ? 'bg-red-500 animate-pulse'
+                    : monitorOverall === 'warning'
+                      ? 'bg-amber-500 animate-pulse'
+                      : 'bg-emerald-500'
+                }`}
+              />
+            </span>
+            <span className="hidden sm:inline">Serverlər</span>
+            {monitorAlertCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full leading-none ${
+                  monitorOverall === 'critical'
+                    ? 'bg-red-600 text-white'
+                    : isServersActive
+                      ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                      : 'bg-amber-500 text-[#1E1E1E]'
+                }`}
+              >
+                {monitorAlertCount}
+              </span>
+            )}
           </button>
         )}
 

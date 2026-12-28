@@ -40,6 +40,7 @@ const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
 const SupportChat = lazy(() => import('./pages/Support/SupportChat'));
 const ErpWorkspace = lazy(() => import('./pages/ERP/ErpWorkspace'));
 const AccountsHub = lazy(() => import('./pages/Accounts/AccountsHub'));
+const ServerMonitoringPage = lazy(() => import('./pages/Monitoring/ServerMonitoringPage'));
 
 const PageFallback = () => (
   <div className="space-y-4">
@@ -193,6 +194,14 @@ export const App: React.FC = () => {
                       element={
                         <Suspense fallback={<PageFallback />}>
                           <AccountsHub />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/admin/servers"
+                      element={
+                        <Suspense fallback={<PageFallback />}>
+                          <ServerMonitoringPage />
                         </Suspense>
                       }
                     />

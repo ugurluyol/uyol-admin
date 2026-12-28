@@ -59,6 +59,11 @@ from .dms import (
 from .imap_client import MailClient
 from .landing_analytics import create_landing_analytics_router, ensure_landing_analytics_table
 from .headless_mail_router import create_headless_mail_router
+from .monitoring_router import (
+    create_monitoring_router,
+    ensure_monitoring_schema,
+    monitoring_background_loop,
+)
 from .stats_router import create_stats_router
 from .tasks_router import create_tasks_router
 from .tasks_scheduler import scheduler_loop
@@ -87,16 +92,24 @@ async def lifespan(_app: FastAPI):
         logger.info("Ensured Task Management & WhatsApp Bot tables and indexes")
     except Exception as exc:
         logger.exception("Task Management schema warning: %s", exc)
+    try:
+        ensure_monitoring_schema()
+        logger.info("Ensured Real-Time Server Monitoring tables and indexes")
+    except Exception as exc:
+        logger.exception("Server Monitoring schema warning: %s", exc)
 
     sched_task = asyncio.create_task(scheduler_loop())
+    monitor_task = asyncio.create_task(monitoring_background_loop())
     try:
         yield
     finally:
         sched_task.cancel()
-        try:
-            await sched_task
-        except asyncio.CancelledError:
-            pass
+        monitor_task.cancel()
+        for t in (sched_task, monitor_task):
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="UYOL Mail Integration API", version="1.0.0", lifespan=lifespan)
@@ -1179,4 +1192,5 @@ app.include_router(
     )
 )
 app.include_router(create_headless_mail_router(get_current_admin))
+app.include_router(create_monitoring_router(get_current_admin))
 
