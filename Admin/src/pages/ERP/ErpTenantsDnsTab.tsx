@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import axios from 'axios';
 import {
   AlertTriangle,
   Building2,
@@ -18,6 +19,7 @@ import {
   Search,
   Sparkles,
   UserCheck,
+  UserPlus,
   UserX,
   X,
 } from 'lucide-react';
@@ -112,6 +114,51 @@ const formatDate = (iso?: string | null) => {
   }
 };
 
+function getAccountCompanies(acc: CentralAccount): { tenantId: string; companyName: string; role: string }[] {
+  const metaCompanies =
+    acc.metadata?.companies &&
+    typeof acc.metadata.companies === 'object' &&
+    !Array.isArray(acc.metadata.companies)
+      ? (acc.metadata.companies as Record<string, string>)
+      : {};
+  const fallbackName = typeof acc.metadata?.companyName === 'string' ? acc.metadata.companyName.trim() : '';
+
+  const erpRoles = acc.roles.filter((r) => r.systemCode === 'ERP');
+  const seen = new Set<string>();
+  const list: { tenantId: string; companyName: string; role: string }[] = [];
+
+  for (const r of erpRoles) {
+    const tid = (r.tenantId || '').trim();
+    const key = tid.toLowerCase() || 'global';
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const mappedName =
+      (tid && (metaCompanies[tid] || metaCompanies[key])) ||
+      (list.length === 0 && fallbackName ? fallbackName : '') ||
+      tid ||
+      'global';
+    list.push({
+      tenantId: tid || 'global',
+      companyName: mappedName,
+      role: r.role,
+    });
+  }
+
+  for (const [tid, cname] of Object.entries(metaCompanies)) {
+    const cleanTid = tid.trim();
+    const key = cleanTid.toLowerCase();
+    if (!cleanTid || seen.has(key)) continue;
+    seen.add(key);
+    list.push({
+      tenantId: cleanTid,
+      companyName: String(cname || cleanTid),
+      role: 'ERP_BUSINESS_ADMIN',
+    });
+  }
+
+  return list;
+}
+
 export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   erpAccounts,
   serviceCatalog,
@@ -123,9 +170,10 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
 }) => {
   const { user } = useAuth();
   const { toast } = useToast();
+  const formCardRef = useRef<HTMLDivElement | null>(null);
 
-  // Create Business Admin (ERP_BUSINESS_ADMIN) form
-  const [mode, setMode] = useState<'create' | 'invite'>('create');
+  // Create Business Admin (ERP_BUSINESS_ADMIN) or Attach Company to Existing User
+  const [mode, setMode] = useState<'create' | 'existing' | 'invite'>('create');
   const [companyName, setCompanyName] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [tenantManuallyEdited, setTenantManuallyEdited] = useState(false);
@@ -139,6 +187,17 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   const [createMailbox, setCreateMailbox] = useState(true);
   const [selectedServices, setSelectedServices] = useState<string[]>(DEFAULT_BUSINESS_SERVICES);
   const [submitting, setSubmitting] = useState(false);
+
+  // Existing User Picker (assign a new company to an already registered accounts.uyol.app user)
+  const [existingSearch, setExistingSearch] = useState('');
+  const [existingCandidates, setExistingCandidates] = useState<CentralAccount[]>([]);
+  const [searchingExisting, setSearchingExisting] = useState(false);
+  const [selectedExistingUser, setSelectedExistingUser] = useState<CentralAccount | null>(null);
+  const [existingAssignRole, setExistingAssignRole] = useState<'ERP_BUSINESS_ADMIN' | 'ERP_ADMIN'>('ERP_BUSINESS_ADMIN');
+  const [conflictExistingUser, setConflictExistingUser] = useState<{
+    email: string;
+    account?: CentralAccount | null;
+  } | null>(null);
 
   // Business Service Access Manager (1-month per-service licenses)
   const [serviceTarget, setServiceTarget] = useState<CentralAccount | null>(null);
@@ -196,6 +255,66 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
     void loadCompaniesOverview();
   }, [loadCompaniesOverview]);
 
+  // Live search across ALL accounts.uyol.app users when attaching a company to an existing user
+  useEffect(() => {
+    if (mode !== 'existing') return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearchingExisting(true);
+      try {
+        const res = await accountsApi.listAccounts({
+          search: existingSearch.trim() || undefined,
+          limit: 40,
+        });
+        if (!cancelled) {
+          setExistingCandidates((res.items || []).filter((a) => !a.deletedAt));
+        }
+      } catch {
+        if (!cancelled) {
+          const q = existingSearch.trim().toLowerCase();
+          setExistingCandidates(
+            erpAccounts.filter(
+              (a) =>
+                !a.deletedAt &&
+                (!q ||
+                  (a.email || '').toLowerCase().includes(q) ||
+                  (a.fullName || '').toLowerCase().includes(q) ||
+                  (a.username || '').toLowerCase().includes(q)),
+            ),
+          );
+        }
+      } finally {
+        if (!cancelled) setSearchingExisting(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mode, existingSearch, erpAccounts]);
+
+  const selectExistingUserForCompany = useCallback(
+    (acc: CentralAccount, keepCompanyFields = false) => {
+      setMode('existing');
+      setSelectedExistingUser(acc);
+      setConflictExistingUser(null);
+      if (!keepCompanyFields) {
+        setCompanyName('');
+        setTenantId('');
+        setTenantManuallyEdited(false);
+      }
+      const existingLicenses = extractBusinessLicenses(acc.metadata);
+      const existingActive = computeActiveAllowedServices(existingLicenses, new Date(), serviceCatalog);
+      setSelectedServices(
+        existingActive.length > 0
+          ? existingActive
+          : DEFAULT_BUSINESS_SERVICES.filter((id) => serviceCatalog.some((s) => s.id === id)),
+      );
+      formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    [serviceCatalog],
+  );
+
   const tenantEntitiesMap = useMemo(() => {
     const map: Record<string, ErpTenantEntitiesSummary> = {};
     for (const item of companiesOverview?.tenants || []) {
@@ -218,10 +337,21 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
       .filter((a) => {
         if (!q) return true;
         const company = String(a.metadata?.companyName || '').toLowerCase();
-        const tid = a.roles.find((r) => r.systemCode === 'ERP')?.tenantId?.toLowerCase() || '';
+        const extraCompanies = Object.values(
+          (a.metadata?.companies && typeof a.metadata.companies === 'object'
+            ? (a.metadata.companies as Record<string, string>)
+            : {}) || {},
+        )
+          .join(' ')
+          .toLowerCase();
+        const tids = a.roles
+          .filter((r) => r.systemCode === 'ERP')
+          .map((r) => (r.tenantId || '').toLowerCase())
+          .join(' ');
         return (
           company.includes(q) ||
-          tid.includes(q) ||
+          extraCompanies.includes(q) ||
+          tids.includes(q) ||
           (a.email || '').toLowerCase().includes(q) ||
           (a.fullName || '').toLowerCase().includes(q)
         );
@@ -248,7 +378,123 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setConflictExistingUser(null);
     const resolvedTenant = (tenantId.trim() || slugifyTenant(companyName)).trim();
+
+    if (mode === 'existing') {
+      if (!selectedExistingUser) {
+        toast('error', 'Zəhmət olmasa əvvəlcə mövcud istifadəçini seçin');
+        return;
+      }
+      if (!companyName.trim() || !resolvedTenant) {
+        toast('error', 'Yeni şirkət adı və Tenant ID mütləqdir');
+        return;
+      }
+
+      const alreadyHasExact = selectedExistingUser.roles.some(
+        (r) =>
+          r.systemCode === 'ERP' &&
+          r.role === existingAssignRole &&
+          (r.tenantId || '').trim().toLowerCase() === resolvedTenant.toLowerCase(),
+      );
+      if (alreadyHasExact) {
+        toast(
+          'error',
+          `Bu istifadəçidə «${resolvedTenant}» şirkəti (${existingAssignRole}) artıq mövcuddur.`,
+        );
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await accountsApi.addAccountRole(selectedExistingUser.uid, {
+          systemCode: 'ERP',
+          role: existingAssignRole,
+          tenantId: resolvedTenant,
+        });
+
+        const now = new Date();
+        const existingLicenses = extractBusinessLicenses(selectedExistingUser.metadata);
+        const mergedLicenses: BusinessServiceLicenseMap = { ...existingLicenses };
+        for (const svcId of selectedServices) {
+          const curStatus = getServiceLicenseStatus(mergedLicenses[svcId], now).state;
+          if (curStatus !== 'active' && curStatus !== 'expiring_soon') {
+            const svcDef = serviceCatalog.find((s) => s.id === svcId);
+            mergedLicenses[svcId] = buildOneMonthLicense(
+              svcId,
+              user?.email,
+              now,
+              svcDef?.defaultDurationMonths || 1,
+            );
+          }
+        }
+
+        const prevCompanies =
+          selectedExistingUser.metadata?.companies &&
+          typeof selectedExistingUser.metadata.companies === 'object' &&
+          !Array.isArray(selectedExistingUser.metadata.companies)
+            ? { ...(selectedExistingUser.metadata.companies as Record<string, string>) }
+            : {};
+
+        const prevSingleTenant =
+          selectedExistingUser.roles.find((r) => r.systemCode === 'ERP' && r.tenantId)?.tenantId ||
+          (typeof selectedExistingUser.metadata?.tenantId === 'string'
+            ? selectedExistingUser.metadata.tenantId
+            : '');
+        const prevSingleName =
+          typeof selectedExistingUser.metadata?.companyName === 'string'
+            ? selectedExistingUser.metadata.companyName.trim()
+            : '';
+        if (prevSingleTenant && prevSingleName && !prevCompanies[prevSingleTenant]) {
+          prevCompanies[prevSingleTenant] = prevSingleName;
+        }
+        prevCompanies[resolvedTenant] = companyName.trim();
+
+        const updatedMeta = buildBusinessServiceMetadata(
+          {
+            ...(selectedExistingUser.metadata || {}),
+            companyName: prevSingleName || companyName.trim(),
+            tenantId: prevSingleTenant || resolvedTenant,
+            companies: prevCompanies,
+            tier: 'business',
+          },
+          mergedLicenses,
+          user?.email,
+          now,
+          mergeCatalogWithLegacyLicenses(serviceCatalog, mergedLicenses),
+        );
+
+        await accountsApi.updateAccount(selectedExistingUser.uid, { metadata: updatedMeta });
+
+        setCreatedResult({
+          uid: selectedExistingUser.uid,
+          companyName: companyName.trim(),
+          tenantId: resolvedTenant,
+          email: selectedExistingUser.email || selectedExistingUser.username || selectedExistingUser.uid,
+          primaryEmail: selectedExistingUser.primaryEmail || selectedExistingUser.email || undefined,
+          otpVerified: true,
+          verificationRequired: false,
+        });
+
+        toast(
+          'success',
+          `«${companyName.trim()}» (${resolvedTenant}) mövcud istifadəçiyə (${selectedExistingUser.email || selectedExistingUser.fullName}) əlavə edildi!`,
+        );
+
+        setCompanyName('');
+        setTenantId('');
+        setTenantManuallyEdited(false);
+        setSelectedExistingUser(null);
+        await onRefresh();
+        void loadCompaniesOverview();
+      } catch (err) {
+        toast('error', extractAccountsError(err, 'Mövcud istifadəçiyə yeni şirkət əlavə edilmədi'));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!companyName.trim() || !resolvedTenant || !email.trim()) {
       toast('error', 'Şirkət adı, Tenant ID və E-poçt ünvanı mütləqdir');
       return;
@@ -281,6 +527,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           {
             companyName: companyName.trim(),
             tenantId: resolvedTenant,
+            companies: { [resolvedTenant]: companyName.trim() },
             tier: 'business',
           },
           initialLicenses,
@@ -387,7 +634,27 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
       setSelectedServices(DEFAULT_BUSINESS_SERVICES);
       await onRefresh();
     } catch (err) {
-      toast('error', extractAccountsError(err, 'Biznes Admin hesabı yaradılmadı'));
+      if (axios.isAxiosError(err) && err.response?.status === 409 && email.trim()) {
+        const cleanEmail = email.trim().toLowerCase();
+        try {
+          const foundRes = await accountsApi.listAccounts({ search: cleanEmail, limit: 10 });
+          const matched =
+            (foundRes.items || []).find(
+              (a) =>
+                (a.email || '').toLowerCase() === cleanEmail ||
+                (a.primaryEmail || '').toLowerCase() === cleanEmail,
+            ) || foundRes.items?.[0] || null;
+          setConflictExistingUser({ email: cleanEmail, account: matched });
+        } catch {
+          setConflictExistingUser({ email: cleanEmail, account: null });
+        }
+        toast(
+          'info',
+          `«${cleanEmail}» artıq mövcuddur — mövcud istifadəçiyə yeni şirkət əlavə etmək rejiminə keçə bilərsiniz.`,
+        );
+      } else {
+        toast('error', extractAccountsError(err, 'Biznes Admin hesabı yaradılmadı'));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -581,15 +848,21 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
       );
       await accountsApi.updateAccount(serviceTarget.uid, { metadata: updatedMeta });
 
-      // Optionally sync to all other ERP accounts under the same tenantId
+      // Optionally sync to all other ERP accounts under any of this user's tenantIds
       let syncedCount = 0;
-      const targetTenant = serviceTarget.roles.find((r) => r.systemCode === 'ERP')?.tenantId;
-      if (syncToTenantUsers && targetTenant) {
+      const targetTenants = new Set(
+        serviceTarget.roles
+          .filter((r) => r.systemCode === 'ERP' && r.tenantId)
+          .map((r) => r.tenantId!),
+      );
+      if (syncToTenantUsers && targetTenants.size > 0) {
         const siblings = erpAccounts.filter(
           (a) =>
             a.uid !== serviceTarget.uid &&
             !a.deletedAt &&
-            a.roles.some((r) => r.systemCode === 'ERP' && r.tenantId === targetTenant),
+            a.roles.some(
+              (r) => r.systemCode === 'ERP' && r.tenantId && targetTenants.has(r.tenantId),
+            ),
         );
         if (siblings.length > 0) {
           const results = await Promise.allSettled(
@@ -626,34 +899,59 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Create Company Business Admin (ERP_BUSINESS_ADMIN via accounts.uyol.app) */}
+    <div className="space-y-6" ref={formCardRef}>
+      {/* Create Company Business Admin OR Attach Company to Existing User */}
       <Card className="p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-2">
               <Building2 className="h-4 w-4" />
-              Şirkət üçün Biznes Admin Hesabı Aç (`ERP_BUSINESS_ADMIN`)
+              {mode === 'existing'
+                ? 'Mövcud İstifadəçiyə Yeni Şirkət Əlavə Et (`ERP_BUSINESS_ADMIN`)'
+                : 'Şirkət üçün Biznes Admin Hesabı Aç (`ERP_BUSINESS_ADMIN`)'}
             </h3>
             <p className="text-xs text-[#666666] dark:text-[#B5B5B5] mt-0.5">
-              Hesab birbaşa <strong>accounts.uyol.app</strong> mərkəzində <code>ERP_BUSINESS_ADMIN</code> rolu və unikal şirkət <code>tenantId</code>-si ilə yaradılır. Biznes admin öz şirkətinin ERP əməkdaşlarını idarə edə bilir.
+              {mode === 'existing'
+                ? 'Artıq accounts.uyol.app sistemində qeydiyyatda olan istifadəçiyə dublikat hesab yaratmadan yeni şirkət (tenantId) və 1 aylıq servis icazələri əlavə edin.'
+                : 'Hesab birbaşa accounts.uyol.app mərkəzində ERP_BUSINESS_ADMIN rolu və unikal şirkət tenantId-si ilə yaradılır. Mövcud istifadəçiyə yeni şirkət vermək üçün «Mövcud İstifadəçiyə Əlavə Et» rejimini seçin.'}
             </p>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setMode('create')}
+              onClick={() => {
+                setMode('create');
+                setConflictExistingUser(null);
+              }}
               className={`px-3 py-1.5 rounded-[10px] text-xs font-semibold ${
                 mode === 'create'
                   ? 'bg-[#DDF32C] text-[#1E1E1E]'
                   : 'bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#666666] dark:text-[#CCCCCC]'
               }`}
             >
-              Birbaşa Yarat
+              Yeni Hesab + Şirkət
             </button>
             <button
               type="button"
-              onClick={() => setMode('invite')}
+              onClick={() => {
+                setMode('existing');
+                setConflictExistingUser(null);
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] text-xs font-semibold ${
+                mode === 'existing'
+                  ? 'bg-[#DDF32C] text-[#1E1E1E]'
+                  : 'bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#666666] dark:text-[#CCCCCC]'
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Mövcud İstifadəçiyə Əlavə Et
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('invite');
+                setConflictExistingUser(null);
+              }}
               className={`px-3 py-1.5 rounded-[10px] text-xs font-semibold ${
                 mode === 'invite'
                   ? 'bg-[#DDF32C] text-[#1E1E1E]'
@@ -665,51 +963,232 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
           </div>
         </div>
 
+        {/* Smart 409 Auto-Recovery Banner when user enters an existing email in Create mode */}
+        {conflictExistingUser && mode !== 'existing' && (
+          <div className="p-3.5 rounded-[10px] bg-amber-500/12 border border-amber-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-300" />
+              <div>
+                <p className="font-semibold">
+                  «{conflictExistingUser.email}» hesabı artıq accounts.uyol.app-da mövcuddur!
+                </p>
+                <p className="mt-0.5">
+                  Yeni hesab yaratmaq əvəzinə, birbaşa bu mövcud istifadəçiyə yeni şirkət (
+                  <code className="font-mono">{tenantId || slugifyTenant(companyName) || 'tenant'}</code>)
+                  əlavə edə bilərsiniz.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                if (conflictExistingUser.account) {
+                  selectExistingUserForCompany(conflictExistingUser.account, true);
+                } else {
+                  setMode('existing');
+                  setExistingSearch(conflictExistingUser.email);
+                  setConflictExistingUser(null);
+                }
+              }}
+            >
+              <UserPlus className="h-3.5 w-3.5 mr-1.5" />
+              Bu İstifadəçiyə Şirkət Əlavə Et
+            </Button>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Input
-            label="Şirkət adı *"
-            placeholder="məs: AzLogistika MMC"
-            value={companyName}
-            onChange={(e) => handleCompanyChange(e.target.value)}
-            required
-          />
-          <Input
-            label="Şirkət Tenant ID *"
-            placeholder="tenant-azlogistika"
-            value={tenantId}
-            onChange={(e) => {
-              setTenantId(e.target.value);
-              setTenantManuallyEdited(true);
-            }}
-            required
-          />
-          <Input
-            label="Biznes Admin E-poçtu *"
-            type="email"
-            placeholder="owner@uyol.app və ya info@sirket.az"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <Input
-            label="Ad *"
-            placeholder="Ad"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            required
-          />
-          <Input
-            label="Soyad"
-            placeholder="Soyad"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-          />
-          <Input
-            label="Telefon nömrəsi"
-            placeholder="+994501234567"
-            value={phoneNumber}
-            onChange={(e) => setPhoneNumber(e.target.value)}
-          />
+          {mode === 'existing' ? (
+            <>
+              {/* Step 1: Pick Existing User */}
+              <div className="md:col-span-3 space-y-2.5">
+                <label className="block text-xs font-semibold text-[#333333] dark:text-[#E6E6E6]">
+                  1. Mövcud İstifadəçini Seçin * (`accounts.uyol.app` — bütün hesablar)
+                </label>
+
+                {selectedExistingUser ? (
+                  <div className="p-3.5 rounded-[12px] bg-[#1E1E1E] text-white border border-[#DDF32C] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-white">
+                          {selectedExistingUser.fullName || selectedExistingUser.username || selectedExistingUser.email}
+                        </span>
+                        <code className="text-xs font-mono text-[#DDF32C]">
+                          {selectedExistingUser.email || selectedExistingUser.phoneNumber}
+                        </code>
+                        <Badge variant={selectedExistingUser.isActive ? 'success' : 'warning'}>
+                          {selectedExistingUser.isActive ? 'Aktiv' : 'Qeyri-aktiv'}
+                        </Badge>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#CCCCCC]">
+                        <span>Mövcud şirkətlər / rollar:</span>
+                        {selectedExistingUser.roles.length === 0 ? (
+                          <span className="text-[#8C8C8C]">Hələ rol yoxdur</span>
+                        ) : (
+                          selectedExistingUser.roles.map((r, i) => (
+                            <span
+                              key={r.id || i}
+                              className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px]"
+                            >
+                              {r.systemCode}:{r.role}
+                              {r.tenantId ? ` (${r.tenantId})` : ''}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setSelectedExistingUser(null)}
+                    >
+                      Başqa istifadəçi seç
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="h-4 w-4 text-[#737373] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={existingSearch}
+                        onChange={(e) => setExistingSearch(e.target.value)}
+                        placeholder="Ad, e-poçt, username və ya telefonla axtar..."
+                        className="w-full h-10 pl-9 pr-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-sm"
+                      />
+                    </div>
+                    <div className="max-h-52 overflow-y-auto rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] divide-y divide-[#E6E6E6] dark:divide-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] support-scroller">
+                      {searchingExisting ? (
+                        <div className="p-3 text-xs text-[#737373]">İstifadəçilər axtarılır...</div>
+                      ) : existingCandidates.length === 0 ? (
+                        <div className="p-3 text-xs text-[#737373]">
+                          Uyğun mövcud istifadəçi tapılmadı.
+                        </div>
+                      ) : (
+                        existingCandidates.map((cand) => {
+                          const existingCos = getAccountCompanies(cand);
+                          return (
+                            <button
+                              key={cand.uid}
+                              type="button"
+                              onClick={() => selectExistingUserForCompany(cand, true)}
+                              className="w-full text-left px-3.5 py-2.5 hover:bg-[#DDF32C]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-semibold text-[#1E1E1E] dark:text-[#F2F2F2] truncate">
+                                  {cand.fullName || cand.username || cand.email}
+                                </p>
+                                <p className="text-[11px] text-[#666666] dark:text-[#A3A3A3] truncate">
+                                  {cand.email || cand.phoneNumber}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 shrink-0">
+                                {existingCos.length > 0 ? (
+                                  existingCos.map((c) => (
+                                    <Badge key={c.tenantId} variant="slate" className="text-[10px]">
+                                      {c.companyName} ({c.tenantId})
+                                    </Badge>
+                                  ))
+                                ) : (
+                                  <Badge variant="info" className="text-[10px]">
+                                    {cand.roles[0]?.role || 'Hesab'}
+                                  </Badge>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Step 2: New Company Details */}
+              <Input
+                label="Yeni Şirkət adı *"
+                placeholder="məs: Global Cargo MMC"
+                value={companyName}
+                onChange={(e) => handleCompanyChange(e.target.value)}
+                required
+              />
+              <Input
+                label="Yeni Şirkət Tenant ID *"
+                placeholder="tenant-global-cargo"
+                value={tenantId}
+                onChange={(e) => {
+                  setTenantId(e.target.value);
+                  setTenantManuallyEdited(true);
+                }}
+                required
+              />
+              <div>
+                <label className="block text-xs font-medium text-[#3A3A3A] dark:text-[#CCCCCC] mb-1.5">
+                  Bu şirkət üzrə ERP Rolu
+                </label>
+                <select
+                  value={existingAssignRole}
+                  onChange={(e) =>
+                    setExistingAssignRole(e.target.value as 'ERP_BUSINESS_ADMIN' | 'ERP_ADMIN')
+                  }
+                  className="w-full h-10 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-sm"
+                >
+                  <option value="ERP_BUSINESS_ADMIN">Biznes Admin (ERP_BUSINESS_ADMIN)</option>
+                  <option value="ERP_ADMIN">ERP Admin (ERP_ADMIN)</option>
+                </select>
+              </div>
+            </>
+          ) : (
+            <>
+              <Input
+                label="Şirkət adı *"
+                placeholder="məs: AzLogistika MMC"
+                value={companyName}
+                onChange={(e) => handleCompanyChange(e.target.value)}
+                required
+              />
+              <Input
+                label="Şirkət Tenant ID *"
+                placeholder="tenant-azlogistika"
+                value={tenantId}
+                onChange={(e) => {
+                  setTenantId(e.target.value);
+                  setTenantManuallyEdited(true);
+                }}
+                required
+              />
+              <Input
+                label="Biznes Admin E-poçtu *"
+                type="email"
+                placeholder="owner@uyol.app və ya info@sirket.az"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <Input
+                label="Ad *"
+                placeholder="Ad"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+              />
+              <Input
+                label="Soyad"
+                placeholder="Soyad"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+              />
+              <Input
+                label="Telefon nömrəsi"
+                placeholder="+994501234567"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+              />
+            </>
+          )}
 
           {mode === 'create' && (
             <>
@@ -748,122 +1227,129 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                   required
                 />
               </div>
-              <div className="md:col-span-3 space-y-2.5 pt-2 border-t border-[#E6E6E6] dark:border-[#333333]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-1.5">
-                      <Layers className="h-3.5 w-3.5" />
-                      Giriş İcazəsi Veriləcək Servislər (Dinamik Kataloq · Avtomatik 1 Aylıq)
-                    </p>
-                    <p className="text-[11px] text-[#737373]">
-                      Seçilmiş <strong>{selectedServices.length} / {serviceCatalog.length}</strong> servisə bu gündən etibarən <strong>1 aylıq</strong> (bitmə: <strong>{formatAzShortDate(addOneMonth().toISOString())}</strong>) giriş icazəsi veriləcək.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={syncingCatalog}
-                      onClick={onSyncCatalog}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] hover:border-[#DDF32C]"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${syncingCatalog ? 'animate-spin' : ''}`} />
-                      Servisləri Yenilə (Sync)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedServices(serviceCatalog.map((s) => s.id))}
-                      className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#DDF32C] text-[#1E1E1E]"
-                    >
-                      Hamısını seç
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedServices(
-                          DEFAULT_BUSINESS_SERVICES.filter((id) => serviceCatalog.some((s) => s.id === id)),
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#333333] dark:text-[#CCCCCC]"
-                    >
-                      Standart
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedServices([])}
-                      className="px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#737373]"
-                    >
-                      Təmizlə
-                    </button>
-                  </div>
-                </div>
-
-                {catalogResult?.error && (
-                  <div className="p-2.5 rounded-[8px] bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{catalogResult.error}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                  {serviceCatalog.map((svc) => {
-                    const checked = selectedServices.includes(svc.id);
-                    return (
-                      <button
-                        key={svc.id}
-                        type="button"
-                        onClick={() => toggleCreateService(svc.id)}
-                        className={`p-3 rounded-[10px] border text-left transition-colors flex flex-col justify-between gap-1.5 ${
-                          checked
-                            ? 'bg-[#DDF32C] border-[#1E1E1E] text-[#1E1E1E]'
-                            : 'bg-[#FCFCFC] dark:bg-[#1E1E1E] border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC] hover:border-[#999999]'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2 w-full">
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold leading-snug">{svc.name}</p>
-                            <p className={`text-[10px] font-mono mt-0.5 ${checked ? 'text-[#1E1E1E]/75' : 'text-[#737373]'}`}>
-                              {svc.code} · {svc.category}
-                            </p>
-                          </div>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                              checked
-                                ? 'bg-[#1E1E1E] text-[#DDF32C]'
-                                : 'bg-[#F2F2F7] dark:bg-[#2C2C2C] text-[#737373]'
-                            }`}
-                          >
-                            {checked ? `${svc.defaultDurationMonths} ay` : '—'}
-                          </span>
-                        </div>
-                        {svc.description && (
-                          <p
-                            className={`text-[10px] leading-snug line-clamp-2 ${
-                              checked ? 'text-[#1E1E1E]/85' : 'text-[#737373]'
-                            }`}
-                          >
-                            {svc.description}
-                          </p>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2 text-xs text-[#3A3A3A] dark:text-[#CCCCCC] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={createMailbox}
-                    onChange={(e) => setCreateMailbox(e.target.checked)}
-                  />
-                  `@uyol.app` ünvanı üçün poçt qutusu aç
-                </label>
-                <span className="text-[11px] text-[#737373]">
-                  Qeyd: `ERP_BUSINESS_ADMIN` hesabı yaradıldıqda `primaryEmail`-ə 6 rəqəmli aktivləşdirmə OTP kodu göndərilir.
-                </span>
-              </div>
             </>
+          )}
+
+          {(mode === 'create' || mode === 'existing') && (
+            <div className="md:col-span-3 space-y-2.5 pt-2 border-t border-[#E6E6E6] dark:border-[#333333]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-[#333333] dark:text-[#F2F2F2] flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5" />
+                    Giriş İcazəsi Veriləcək Servislər (Dinamik Kataloq · Avtomatik 1 Aylıq)
+                  </p>
+                  <p className="text-[11px] text-[#737373]">
+                    {mode === 'existing'
+                      ? `Mövcud aktiv lisenziyalar qorunur; yeni seçilən servislərə bu gündən 1 aylıq (${formatAzShortDate(addOneMonth().toISOString())}-dək) icazə əlavə olunur.`
+                      : `Seçilmiş ${selectedServices.length} / ${serviceCatalog.length} servisə bu gündən etibarən 1 aylıq (bitmə: ${formatAzShortDate(addOneMonth().toISOString())}) giriş icazəsi veriləcək.`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={syncingCatalog}
+                    onClick={onSyncCatalog}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] hover:border-[#DDF32C]"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${syncingCatalog ? 'animate-spin' : ''}`} />
+                    Servisləri Yenilə (Sync)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedServices(serviceCatalog.map((s) => s.id))}
+                    className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#DDF32C] text-[#1E1E1E]"
+                  >
+                    Hamısını seç
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedServices(
+                        DEFAULT_BUSINESS_SERVICES.filter((id) => serviceCatalog.some((s) => s.id === id)),
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#333333] dark:text-[#CCCCCC]"
+                  >
+                    Standart
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedServices([])}
+                    className="px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-[#F2F2F7] dark:bg-[#1E1E1E] text-[#737373]"
+                  >
+                    Təmizlə
+                  </button>
+                </div>
+              </div>
+
+              {catalogResult?.error && (
+                <div className="p-2.5 rounded-[8px] bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{catalogResult.error}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                {serviceCatalog.map((svc) => {
+                  const checked = selectedServices.includes(svc.id);
+                  return (
+                    <button
+                      key={svc.id}
+                      type="button"
+                      onClick={() => toggleCreateService(svc.id)}
+                      className={`p-3 rounded-[10px] border text-left transition-colors flex flex-col justify-between gap-1.5 ${
+                        checked
+                          ? 'bg-[#DDF32C] border-[#1E1E1E] text-[#1E1E1E]'
+                          : 'bg-[#FCFCFC] dark:bg-[#1E1E1E] border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC] hover:border-[#999999]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold leading-snug">{svc.name}</p>
+                          <p className={`text-[10px] font-mono mt-0.5 ${checked ? 'text-[#1E1E1E]/75' : 'text-[#737373]'}`}>
+                            {svc.code} · {svc.category}
+                          </p>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                            checked
+                              ? 'bg-[#1E1E1E] text-[#DDF32C]'
+                              : 'bg-[#F2F2F7] dark:bg-[#2C2C2C] text-[#737373]'
+                          }`}
+                        >
+                          {checked ? `${svc.defaultDurationMonths} ay` : '—'}
+                        </span>
+                      </div>
+                      {svc.description && (
+                        <p
+                          className={`text-[10px] leading-snug line-clamp-2 ${
+                            checked ? 'text-[#1E1E1E]/85' : 'text-[#737373]'
+                          }`}
+                        >
+                          {svc.description}
+                        </p>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {mode === 'create' && (
+            <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs text-[#3A3A3A] dark:text-[#CCCCCC] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={createMailbox}
+                  onChange={(e) => setCreateMailbox(e.target.checked)}
+                />
+                `@uyol.app` ünvanı üçün poçt qutusu aç
+              </label>
+              <span className="text-[11px] text-[#737373]">
+                Qeyd: `ERP_BUSINESS_ADMIN` hesabı yaradıldıqda `primaryEmail`-ə 6 rəqəmli aktivləşdirmə OTP kodu göndərilir.
+              </span>
+            </div>
           )}
 
           <div className="md:col-span-3 flex justify-end">
@@ -872,6 +1358,11 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                 <>
                   <Plus className="h-4 w-4 mr-1.5" />
                   Biznes Admin Hesabı Yarat
+                </>
+              ) : mode === 'existing' ? (
+                <>
+                  <UserPlus className="h-4 w-4 mr-1.5" />
+                  Mövcud İstifadəçiyə Şirkəti Əlavə Et
                 </>
               ) : (
                 <>
@@ -1256,8 +1747,14 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
             </thead>
             <tbody className="divide-y divide-[#E6E6E6] dark:divide-[#333333]">
               {businessAdmins.map((acc) => {
+                const companiesList = getAccountCompanies(acc);
+                const primaryComp = companiesList[0] || {
+                  tenantId: 'global',
+                  companyName: String(acc.metadata?.companyName || '—'),
+                  role: 'ERP_BUSINESS_ADMIN',
+                };
                 const erpRole = acc.roles.find((r) => r.systemCode === 'ERP');
-                const compName = String(acc.metadata?.companyName || erpRole?.tenantId || '—');
+                const compName = primaryComp.companyName;
                 const pendingOtp = !acc.isActive && !acc.emailVerified && !acc.deletedAt;
                 const licenses = extractBusinessLicenses(acc.metadata);
                 const now = new Date();
@@ -1278,30 +1775,47 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                     : acc.createdByType === 'SYSTEM'
                       ? 'Sistem'
                       : '—');
-                const tidRaw = (erpRole?.tenantId || '').trim();
+                const tidRaw = (primaryComp.tenantId || '').trim();
                 const entitySummary = tidRaw ? tenantEntitiesMap[tidRaw.toLowerCase()] : undefined;
+                const uniqueErpRoles = Array.from(
+                  new Set(acc.roles.filter((r) => r.systemCode === 'ERP').map((r) => r.role)),
+                );
                 return (
                   <tr key={acc.uid} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
                     <td className="py-3 pr-4">
-                      <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">{compName}</p>
-                      <p className="text-xs font-mono text-[#737373]">{tidRaw || 'global'}</p>
-                      {entitySummary && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEntitiesTarget({
-                              tenantId: entitySummary.tenant_id || tidRaw,
-                              companyName: compName,
-                              initialSummary: entitySummary,
-                            })
-                          }
-                          title="Hüquqi Şəxslər (Holdinq MMC-lər) icmalını aç"
-                          className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90 transition-opacity"
-                        >
-                          <Landmark className="h-3 w-3 shrink-0" />
-                          {formatTenantEntitiesBadgeText(entitySummary)}
-                        </button>
-                      )}
+                      <div className="space-y-2">
+                        {companiesList.map((co, idx) => {
+                          const coSummary = tenantEntitiesMap[co.tenantId.toLowerCase()];
+                          return (
+                            <div
+                              key={`${co.tenantId}-${idx}`}
+                              className={idx > 0 ? 'pt-1.5 border-t border-[#E6E6E6] dark:border-[#333333]' : ''}
+                            >
+                              <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">
+                                {co.companyName}
+                              </p>
+                              <p className="text-xs font-mono text-[#737373]">{co.tenantId}</p>
+                              {coSummary && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEntitiesTarget({
+                                      tenantId: coSummary.tenant_id || co.tenantId,
+                                      companyName: co.companyName,
+                                      initialSummary: coSummary,
+                                    })
+                                  }
+                                  title="Hüquqi Şəxslər (Holdinq MMC-lər) icmalını aç"
+                                  className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90 transition-opacity"
+                                >
+                                  <Landmark className="h-3 w-3 shrink-0" />
+                                  {formatTenantEntitiesBadgeText(coSummary)}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </td>
                     <td className="py-3 pr-4">
                       <p className="font-medium text-[#333333] dark:text-[#F2F2F2]">
@@ -1351,9 +1865,18 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                       </div>
                     </td>
                     <td className="py-3 pr-4">
-                      <Badge variant={erpRole?.role === 'ERP_BUSINESS_ADMIN' ? 'brand' : 'info'}>
-                        {erpRole?.role || 'ERP_BUSINESS_ADMIN'}
-                      </Badge>
+                      <div className="flex flex-wrap gap-1">
+                        {(uniqueErpRoles.length > 0 ? uniqueErpRoles : ['ERP_BUSINESS_ADMIN']).map(
+                          (roleName) => (
+                            <Badge
+                              key={roleName}
+                              variant={roleName === 'ERP_BUSINESS_ADMIN' ? 'brand' : 'info'}
+                            >
+                              {roleName}
+                            </Badge>
+                          ),
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 pr-4 text-xs text-[#666666] dark:text-[#B5B5B5]">
                       {creatorLabel}
@@ -1368,6 +1891,15 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                     </td>
                     <td className="py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          title="Bu mövcud istifadəçiyə yeni şirkət (tenant) əlavə et"
+                          onClick={() => selectExistingUserForCompany(acc, false)}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-[8px] text-xs font-semibold bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Şirkət
+                        </button>
                         <button
                           type="button"
                           title="Servis giriş icazələrini (1 aylıq) tənzimlə"

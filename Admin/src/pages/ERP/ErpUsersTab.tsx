@@ -93,8 +93,9 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
 
   // Role edit card
   const [roleTarget, setRoleTarget] = useState<CentralAccount | null>(null);
-  const [addRoleCode, setAddRoleCode] = useState('ERP_USER');
+  const [addRoleCode, setAddRoleCode] = useState('ERP_BUSINESS_ADMIN');
   const [addTenantId, setAddTenantId] = useState('');
+  const [addCompanyName, setAddCompanyName] = useState('');
 
   // Reset PW card
   const [pwTarget, setPwTarget] = useState<CentralAccount | null>(null);
@@ -428,7 +429,7 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <select
               value={addRoleCode}
               onChange={(e) => setAddRoleCode(e.target.value)}
@@ -442,7 +443,14 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
             </select>
             <input
               type="text"
-              placeholder="Tenant ID"
+              placeholder="Yeni Şirkət adı (opsional)"
+              value={addCompanyName}
+              onChange={(e) => setAddCompanyName(e.target.value)}
+              className="h-9 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
+            />
+            <input
+              type="text"
+              placeholder="Tenant ID (məs: tenant-sirket)"
               value={addTenantId}
               onChange={(e) => setAddTenantId(e.target.value)}
               className="h-9 px-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
@@ -451,14 +459,36 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
               size="sm"
               variant="primary"
               onClick={async () => {
+                const cleanTid = addTenantId.trim();
                 try {
                   const res = await accountsApi.addAccountRole(roleTarget.uid, {
                     systemCode: 'ERP',
                     role: addRoleCode,
-                    tenantId: addTenantId.trim(),
+                    tenantId: cleanTid,
                   });
-                  setRoleTarget({ ...roleTarget, roles: res.roles });
-                  toast('success', 'ERP rolu əlavə edildi');
+                  let nextMeta = roleTarget.metadata;
+                  if (cleanTid && addCompanyName.trim()) {
+                    const prevCompanies =
+                      roleTarget.metadata?.companies &&
+                      typeof roleTarget.metadata.companies === 'object' &&
+                      !Array.isArray(roleTarget.metadata.companies)
+                        ? { ...(roleTarget.metadata.companies as Record<string, string>) }
+                        : {};
+                    prevCompanies[cleanTid] = addCompanyName.trim();
+                    nextMeta = {
+                      ...(roleTarget.metadata || {}),
+                      companyName:
+                        (typeof roleTarget.metadata?.companyName === 'string' &&
+                          roleTarget.metadata.companyName.trim()) ||
+                        addCompanyName.trim(),
+                      companies: prevCompanies,
+                    };
+                    await accountsApi.updateAccount(roleTarget.uid, { metadata: nextMeta });
+                  }
+                  setRoleTarget({ ...roleTarget, roles: res.roles, metadata: nextMeta });
+                  setAddTenantId('');
+                  setAddCompanyName('');
+                  toast('success', 'Yeni şirkət / ERP rolu əlavə edildi');
                   await onRefresh();
                 } catch (err) {
                   toast('error', extractAccountsError(err));
@@ -466,7 +496,7 @@ export const ErpUsersTab: React.FC<ErpUsersTabProps> = ({
               }}
             >
               <Plus className="h-3.5 w-3.5 mr-1" />
-              Rol Əlavə Et
+              Rol / Şirkət Əlavə Et
             </Button>
           </div>
         </Card>
