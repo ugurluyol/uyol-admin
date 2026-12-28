@@ -54,7 +54,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       )}
       <div className="flex flex-col">
         <span className={`font-semibold tracking-tight ${sizeClasses.word}`}>
-          <span className={uColor}>U</span>{' '}
+          <span className={uColor}>U</span>
           <span className={yolColor}>YOL</span>
         </span>
         {subtitle && (

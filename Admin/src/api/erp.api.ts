@@ -23,7 +23,7 @@ export const ERP_CATALOG_URL: string =
   (import.meta.env.VITE_ERP_CATALOG_URL as string | undefined)?.trim() ||
   'https://logistics.uyol.app/svc/admin/api/v1/platform/services';
 
-const ERP_CATALOG_CACHE_KEY = 'uyol_erp_services_catalog_v2';
+const ERP_CATALOG_CACHE_KEY = 'uyol_erp_services_catalog_v3';
 const ERP_CATALOG_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 let catalogMemCache: { result: ErpServiceCatalogResult; expiresAt: number } | null = null;
@@ -167,7 +167,7 @@ export const erpApi = {
       const services = normalizePlatformServices(obj.services);
       if (services.length === 0) return null;
       return {
-        platform: String(obj.platform || 'U YOL ERP'),
+        platform: String(obj.platform || 'UYOL ERP'),
         version: String(obj.version || '1.0.0'),
         total: services.length,
         services,
@@ -215,7 +215,7 @@ export const erpApi = {
 
     // 4) Built-in fallback catalog so UI never crashes
     return {
-      platform: 'U YOL ERP',
+      platform: 'UYOL ERP',
       version: 'fallback',
       total: FALLBACK_ERP_SERVICES.length,
       services: FALLBACK_ERP_SERVICES,

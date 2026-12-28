@@ -163,7 +163,7 @@ export const SupportChat: React.FC = () => {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = 'Canlı Dəstək | U YOL Admin';
+    document.title = 'Canlı Dəstək | UYOL Admin';
     return () => {
       document.title = prev;
     };

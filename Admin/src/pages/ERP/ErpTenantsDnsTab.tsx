@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Copy,
   KeyRound,
+  Landmark,
   Layers,
   LogOut,
   MailCheck,
@@ -47,6 +48,13 @@ import {
   mergeCatalogWithLegacyLicenses,
 } from '../../utils/businessServices';
 import type { CentralAccount, CentralDeliveryResult } from '../../types/accounts';
+import { erpPlatformApi } from '../../api/erpPlatform.api';
+import {
+  formatTenantEntitiesBadgeText,
+  type ErpPlatformCompaniesOverviewResponse,
+  type ErpTenantEntitiesSummary,
+} from '../../types/erpPlatform';
+import TenantLegalEntitiesDrawer from './TenantLegalEntitiesDrawer';
 
 interface ErpTenantsDnsTabProps {
   erpAccounts: CentralAccount[];
@@ -55,6 +63,7 @@ interface ErpTenantsDnsTabProps {
   syncingCatalog: boolean;
   onSyncCatalog: () => void;
   onRefresh: () => Promise<void>;
+  onOpenConnectAccounts?: () => void;
 }
 
 function slugifyTenant(name: string): string {
@@ -110,6 +119,7 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   syncingCatalog,
   onSyncCatalog,
   onRefresh,
+  onOpenConnectAccounts,
 }) => {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -159,6 +169,41 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
   const [pwTarget, setPwTarget] = useState<CentralAccount | null>(null);
   const [resetPw, setResetPw] = useState('');
   const [resettingPw, setResettingPw] = useState(false);
+
+  // Read-only Multi-Company (Holding Legal Entities / MMC) overview
+  const [companiesOverview, setCompaniesOverview] =
+    useState<ErpPlatformCompaniesOverviewResponse | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(false);
+  const [entitiesTarget, setEntitiesTarget] = useState<{
+    tenantId: string;
+    companyName: string;
+    initialSummary?: ErpTenantEntitiesSummary | null;
+  } | null>(null);
+
+  const loadCompaniesOverview = useCallback(async () => {
+    setLoadingOverview(true);
+    try {
+      const res = await erpPlatformApi.getCompaniesPlatformOverview();
+      setCompaniesOverview(res);
+    } catch {
+      // Non-blocking: tenant list remains usable even if logistics overview is temporarily unreachable
+    } finally {
+      setLoadingOverview(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCompaniesOverview();
+  }, [loadCompaniesOverview]);
+
+  const tenantEntitiesMap = useMemo(() => {
+    const map: Record<string, ErpTenantEntitiesSummary> = {};
+    for (const item of companiesOverview?.tenants || []) {
+      const key = (item.tenant_id || '').trim().toLowerCase();
+      if (key) map[key] = item;
+    }
+    return map;
+  }, [companiesOverview]);
 
   const businessAdmins = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1140,15 +1185,34 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
         </Card>
       )}
 
+      {/* Read-Only Holding Legal Entities (MMC-lər) Detail Panel */}
+      {entitiesTarget && (
+        <TenantLegalEntitiesDrawer
+          tenantId={entitiesTarget.tenantId}
+          companyName={entitiesTarget.companyName}
+          initialSummary={entitiesTarget.initialSummary}
+          onClose={() => setEntitiesTarget(null)}
+          onOpenConnectAccounts={onOpenConnectAccounts}
+        />
+      )}
+
       {/* Business Admins & Companies Table */}
       <Card className="p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2]">
-              Şirkət Biznes Adminləri ({businessAdmins.length})
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-semibold text-[#333333] dark:text-[#F2F2F2]">
+                Şirkət Biznes Adminləri ({businessAdmins.length})
+              </h3>
+              {companiesOverview && (
+                <Badge variant="info" className="gap-1">
+                  <Landmark className="h-3 w-3" />
+                  {companiesOverview.total_tenants} tenant · {companiesOverview.total_legal_entities} MMC
+                </Badge>
+              )}
+            </div>
             <p className="text-xs text-[#666666] dark:text-[#B5B5B5]">
-              `accounts.uyol.app` üzərindəki bütün `ERP_BUSINESS_ADMIN` və `ERP_ADMIN` hesabları
+              `accounts.uyol.app` üzərindəki bütün `ERP_BUSINESS_ADMIN` və `ERP_ADMIN` hesabları · Holdinq MMC icmalı (Read-Only)
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -1162,7 +1226,15 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                 className="h-9 pl-8 pr-3 rounded-[10px] border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#1E1E1E] text-xs"
               />
             </div>
-            <Button size="sm" variant="secondary" onClick={onRefresh}>
+            <Button
+              size="sm"
+              variant="secondary"
+              isLoading={loadingOverview}
+              onClick={() => {
+                void onRefresh();
+                void loadCompaniesOverview();
+              }}
+            >
               <RefreshCw className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -1206,11 +1278,30 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                     : acc.createdByType === 'SYSTEM'
                       ? 'Sistem'
                       : '—');
+                const tidRaw = (erpRole?.tenantId || '').trim();
+                const entitySummary = tidRaw ? tenantEntitiesMap[tidRaw.toLowerCase()] : undefined;
                 return (
                   <tr key={acc.uid} className="hover:bg-[#F2F2F7]/50 dark:hover:bg-[#1E1E1E]/40">
                     <td className="py-3 pr-4">
                       <p className="font-semibold text-[#333333] dark:text-[#F2F2F2]">{compName}</p>
-                      <p className="text-xs font-mono text-[#737373]">{erpRole?.tenantId || 'global'}</p>
+                      <p className="text-xs font-mono text-[#737373]">{tidRaw || 'global'}</p>
+                      {entitySummary && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEntitiesTarget({
+                              tenantId: entitySummary.tenant_id || tidRaw,
+                              companyName: compName,
+                              initialSummary: entitySummary,
+                            })
+                          }
+                          title="Hüquqi Şəxslər (Holdinq MMC-lər) icmalını aç"
+                          className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#1E1E1E] text-[#DDF32C] hover:opacity-90 transition-opacity"
+                        >
+                          <Landmark className="h-3 w-3 shrink-0" />
+                          {formatTenantEntitiesBadgeText(entitySummary)}
+                        </button>
+                      )}
                     </td>
                     <td className="py-3 pr-4">
                       <p className="font-medium text-[#333333] dark:text-[#F2F2F2]">
@@ -1286,6 +1377,23 @@ export const ErpTenantsDnsTab: React.FC<ErpTenantsDnsTabProps> = ({
                           <Layers className="h-3.5 w-3.5" />
                           Servislər
                         </button>
+                        {tidRaw && (
+                          <button
+                            type="button"
+                            title="Hüquqi Şəxslər (Holdinq MMC-lər) — Yalnız Oxuma"
+                            onClick={() =>
+                              setEntitiesTarget({
+                                tenantId: entitySummary?.tenant_id || tidRaw,
+                                companyName: compName,
+                                initialSummary: entitySummary || null,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-[8px] text-xs font-semibold border border-[#E6E6E6] dark:border-[#333333] bg-[#FCFCFC] dark:bg-[#262626] text-[#1E1E1E] dark:text-[#F2F2F2] hover:border-[#1E1E1E] dark:hover:border-[#DDF32C]"
+                          >
+                            <Landmark className="h-3.5 w-3.5" />
+                            MMC
+                          </button>
+                        )}
                         {pendingOtp && (acc.primaryEmail || acc.email) && (
                           <button
                             type="button"

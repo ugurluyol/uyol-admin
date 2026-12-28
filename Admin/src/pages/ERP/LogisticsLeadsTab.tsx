@@ -1184,7 +1184,7 @@ const ConvertLeadToBusinessModal: React.FC<ConvertLeadModalProps> = ({
                     type="button"
                     onClick={() => {
                       void navigator.clipboard.writeText(
-                        `U YOL Logistics Giriş:\nURL: https://logistics.uyol.app/login\nE-poçt: ${created.email}\nŞifrə: ${created.password}`,
+                        `UYOL Logistics Giriş:\nURL: https://logistics.uyol.app/login\nE-poçt: ${created.email}\nŞifrə: ${created.password}`,
                       );
                       toast('success', 'Giriş məlumatları kopyalandı');
                     }}

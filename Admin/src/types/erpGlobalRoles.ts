@@ -105,6 +105,13 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
       tooltip: 'Yaradılmış özəl cədvəli və daxilindəki məlumatları silmə icazəsi',
     };
   }
+  if (k === 'admin.companies.failover') {
+    return {
+      level: 'critical_delete',
+      label: 'Kritik / Failover',
+      tooltip: 'Təcili şirkət keçidi (Failover) — aktiv hüquqi şəxsi dəyişdirmə icazəsi',
+    };
+  }
   if (k.includes('roles.delete') || k.includes('users.delete')) {
     return {
       level: 'critical_delete',
@@ -119,6 +126,8 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
     k === 'admin.balance.topup' ||
     k === 'hr.payroll.transfer' ||
     k === 'studio.modules.permissions' ||
+    k === 'admin.companies.manage' ||
+    k === 'admin.companies.user_scope' ||
     k.includes('balance') ||
     k.includes('payroll.transfer') ||
     k.includes('payroll.approve') ||
@@ -133,7 +142,11 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
       tooltip:
         k === 'studio.modules.permissions'
           ? 'Özəl bölmənin rol icazələrini idarə etmə icazəsi'
-          : 'Həssas maliyyə, balans və ya inzibati icazə',
+          : k === 'admin.companies.manage'
+            ? 'Hüquqi şəxs (MMC) yaratmaq və redaktə etmək icazəsi'
+            : k === 'admin.companies.user_scope'
+              ? 'İstifadəçilərin şirkət icazəsini (Scope) təyin etmək icazəsi'
+              : 'Həssas maliyyə, balans və ya inzibati icazə',
     };
   }
 

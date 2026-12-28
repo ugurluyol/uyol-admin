@@ -244,7 +244,7 @@ export const LandingAnalytics: React.FC = () => {
               : 'bg-[#FCFCFC] dark:bg-[#262626] border border-[#E6E6E6] dark:border-[#333333] text-[#3A3A3A] dark:text-[#CCCCCC]'
           }`}
         >
-          logistics.uyol.app (U YOL Logistics ERP)
+          logistics.uyol.app (UYOL Logistics ERP)
         </button>
       </div>
 

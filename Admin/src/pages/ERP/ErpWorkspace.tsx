@@ -14,6 +14,7 @@ import {
   Inbox,
   LayoutDashboard,
   Mail,
+  Megaphone,
   Receipt,
   RefreshCw,
   ShieldCheck,
@@ -77,6 +78,7 @@ import RoadDocumentModal, { type RoadDocSpec } from './RoadDocumentModal';
 import { LogisticsLeadsTab } from './LogisticsLeadsTab';
 import { LogisticsLandingStatsTab } from './LogisticsLandingStatsTab';
 import { ErpGlobalRolesTab } from './ErpGlobalRolesTab';
+import { ErpReleasesTab } from './ErpReleasesTab';
 
 type ErpSectionKey =
   | 'overview'
@@ -84,6 +86,7 @@ type ErpSectionKey =
   | 'landing-stats'
   | 'tenants'
   | 'global-roles'
+  | 'releases'
   | 'invoices'
   | 'payments'
   | 'drivers'
@@ -143,6 +146,14 @@ const SECTIONS: {
     title: 'Qlobal Rollar & İcazələr',
     description: 'Bütün ERP şirkətləri üçün standart qlobal rollar və dinamik atomar icazə matrisi (şirkət rollarına müdaxilə yoxdur).',
     icon: ShieldCheck,
+    group: 'core',
+  },
+  {
+    key: 'releases',
+    path: '/erp/releases',
+    title: 'Yeniliklər & Versiyalar',
+    description: 'ERP Ana Səhifəsində bütün istifadəçilərə canlı görünən platforma versiyaları, yeniliklər və bərkidilmiş elanlar.',
+    icon: Megaphone,
     group: 'core',
   },
   {
@@ -623,6 +634,7 @@ export const ErpWorkspace: React.FC = () => {
               syncingCatalog={syncingCatalog}
               onSyncCatalog={() => void syncServiceCatalog(true)}
               onRefresh={loadAllData}
+              onOpenConnectAccounts={() => navigate('/admin/accounts')}
             />
           ) : (
             <RoadCompaniesTab
@@ -638,6 +650,10 @@ export const ErpWorkspace: React.FC = () => {
 
       {activeSection.key === 'global-roles' && (
         <ErpGlobalRolesTab onOpenConnectAccounts={() => navigate('/admin/accounts')} />
+      )}
+
+      {activeSection.key === 'releases' && (
+        <ErpReleasesTab onOpenConnectAccounts={() => navigate('/admin/accounts')} />
       )}
 
       {activeSection.key === 'invoices' && (

@@ -225,6 +225,20 @@ export const FALLBACK_ERP_SERVICES: ErpPlatformService[] = [
       templates: 'Hazır Şablonlar',
     },
   },
+  {
+    id: 'update',
+    code: '16-update',
+    order: 16,
+    name: 'Platforma Yenilikləri (Update)',
+    shortName: 'Yeniliklər',
+    category: 'İdarəetmə & Təhlükəsizlik',
+    description: 'ERP Ana Səhifəsi, versiya buraxılışları, sistem yenilikləri və elanlar servisi.',
+    defaultDurationMonths: 1,
+    licensable: true,
+    sellable: true,
+    ownerOnly: false,
+    status: 'active',
+  },
 ];
 
 export const ERP_SERVICES_CATALOG: ErpServiceMeta[] = FALLBACK_ERP_SERVICES.map((s) => ({

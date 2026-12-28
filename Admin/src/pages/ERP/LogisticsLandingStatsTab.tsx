@@ -310,7 +310,7 @@ export const LogisticsLandingStatsTab: React.FC<LogisticsLandingStatsTabProps> =
             <Badge variant="success">Cookie-siz • Privacy-first</Badge>
           </div>
           <p className="text-sm text-slate-400 mt-1">
-            U YOL Logistics landing səhifəsinin baxışları, CTA / «Daxil ol» klikləri, konversiya qıfı, dil/cihaz bölgüsü və canlı müraciətləri.
+            UYOL Logistics landing səhifəsinin baxışları, CTA / «Daxil ol» klikləri, konversiya qıfı, dil/cihaz bölgüsü və canlı müraciətləri.
           </p>
         </div>
 
@@ -824,7 +824,7 @@ export const LogisticsLandingStatsTab: React.FC<LogisticsLandingStatsTabProps> =
           <code className="font-mono">unique_visitors</code>,{' '}
           <code className="font-mono">cta_clicks</code>,{' '}
           <code className="font-mono">login_clicks</code>,{' '}
-          <code className="font-mono">top_sections</code> və biznes müraciətləri) üçüncü tərəf reklam cookie-ləri olmadan birbaşa U YOL Logistics serverində toplanır və Admin Paneldən canlı izlənilir.
+          <code className="font-mono">top_sections</code> və biznes müraciətləri) üçüncü tərəf reklam cookie-ləri olmadan birbaşa UYOL Logistics serverində toplanır və Admin Paneldən canlı izlənilir.
         </p>
       </Card>
     </div>
