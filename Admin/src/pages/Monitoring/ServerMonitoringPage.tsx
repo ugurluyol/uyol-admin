@@ -398,7 +398,13 @@ export const ServerMonitoringPage: React.FC = () => {
   const handleSendTestEmail = async () => {
     setSendingTestEmail(true);
     try {
-      const res = await monitoringApi.sendTestEmail(testEmailAddr.trim() || undefined);
+      const res = await monitoringApi.sendTestEmail({
+        ...(testEmailAddr.trim() ? { toEmail: testEmailAddr.trim() } : {}),
+        ...(draftSettings?.smtpHost ? { smtpHost: draftSettings.smtpHost } : {}),
+        ...(draftSettings?.smtpPort ? { smtpPort: draftSettings.smtpPort } : {}),
+        ...(draftSettings?.smtpUser ? { smtpUser: draftSettings.smtpUser } : {}),
+        ...(draftSmtpPass.trim() ? { smtpPassword: draftSmtpPass.trim() } : {}),
+      });
       toast('success', res.message || 'Test e-poçtu göndərildi');
     } catch (err) {
       toast('error', extractMonitoringError(err, 'Test e-poçtu göndərilmədi'));

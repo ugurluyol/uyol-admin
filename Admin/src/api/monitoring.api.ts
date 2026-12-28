@@ -84,10 +84,17 @@ export const monitoringApi = {
     return data;
   },
 
-  sendTestEmail: async (toEmail?: string): Promise<{ ok: boolean; message: string }> => {
+  sendTestEmail: async (payload?: {
+    toEmail?: string;
+    smtpHost?: string;
+    smtpPort?: number;
+    smtpUser?: string;
+    smtpPassword?: string;
+  }): Promise<{ ok: boolean; message: string }> => {
     const { data } = await monitoringClient.post<{ ok: boolean; message: string }>(
       '/test-email',
-      toEmail ? { toEmail } : {},
+      payload || {},
+      { timeout: 45000 },
     );
     return data;
   },

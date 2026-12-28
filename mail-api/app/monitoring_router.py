@@ -315,7 +315,7 @@ def get_monitor_settings(include_secret_flag: bool = True) -> Dict[str, Any]:
         "offlineSeconds": 30,
         "sslWarnDays": 14,
         "retentionDays": 7,
-        "smtpHost": os.getenv("MONITOR_SMTP_HOST", SMTP_HOST),
+        "smtpHost": os.getenv("MONITOR_SMTP_HOST", f"mail.{MAIL_DOMAIN}"),
         "smtpPort": int(os.getenv("MONITOR_SMTP_PORT", str(SMTP_PORT))),
         "smtpUser": os.getenv("MONITOR_SMTP_USER", os.getenv("TASK_NOTIFY_SMTP_USER", f"no-reply@{MAIL_DOMAIN}")),
         "smtpPasswordConfigured": bool(
@@ -350,7 +350,11 @@ def get_monitor_settings(include_secret_flag: bool = True) -> Dict[str, Any]:
                             "offlineSeconds": int(row.get("offline_seconds", 30)),
                             "sslWarnDays": int(row.get("ssl_warn_days", 14)),
                             "retentionDays": int(row.get("retention_days", 7)),
-                            "smtpHost": (row.get("smtp_host") or "").strip() or defaults["smtpHost"],
+                            "smtpHost": (
+                                (row.get("smtp_host") or "").strip()
+                                if (row.get("smtp_host") or "").strip() not in ("", "uyol-mailserver")
+                                else defaults["smtpHost"]
+                            ),
                             "smtpPort": int(row.get("smtp_port") or defaults["smtpPort"]),
                             "smtpUser": (row.get("smtp_user") or "").strip() or defaults["smtpUser"],
                             "smtpPasswordConfigured": bool(plain),
@@ -365,7 +369,23 @@ def get_monitor_settings(include_secret_flag: bool = True) -> Dict[str, Any]:
     return defaults
 
 
-def _send_alert_email_sync(subject: str, body: str, override_recipients: Optional[List[str]] = None) -> Tuple[bool, str]:
+def _resolve_ipv4_first(host: str, port: int) -> str:
+    """Resolve IPv4 address first to prevent 15s+ IPv6 TLS/connect timeouts on VPS routes."""
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        if infos:
+            return str(infos[0][4][0])
+    except Exception:
+        pass
+    return host
+
+
+def _send_alert_email_sync(
+    subject: str,
+    body: str,
+    override_recipients: Optional[List[str]] = None,
+    override_smtp: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, str]:
     cfg = get_monitor_settings(include_secret_flag=False)
     if override_recipients is None and not cfg.get("emailAlertsEnabled", True):
         return False, "E-poçt bildirişləri deaktiv edilib"
@@ -376,13 +396,18 @@ def _send_alert_email_sync(subject: str, body: str, override_recipients: Optiona
     if not raw_recipients:
         return False, "Alıcı e-poçt ünvanı təyin edilməyib"
 
-    smtp_host = str(cfg.get("smtpHost") or "").strip()
-    smtp_port = int(cfg.get("smtpPort") or 587)
-    smtp_user = str(cfg.get("smtpUser") or f"no-reply@{MAIL_DOMAIN}").strip()
-    smtp_pass = str(cfg.get("_smtpPassPlain") or "").strip()
+    ov = override_smtp or {}
+    smtp_host = str(ov.get("smtpHost") or cfg.get("smtpHost") or f"mail.{MAIL_DOMAIN}").strip()
+    if smtp_host == "uyol-mailserver":
+        smtp_host = f"mail.{MAIL_DOMAIN}"
+    smtp_port = int(ov.get("smtpPort") or cfg.get("smtpPort") or 587)
+    smtp_user = str(ov.get("smtpUser") or cfg.get("smtpUser") or f"no-reply@{MAIL_DOMAIN}").strip()
+    smtp_pass = str(ov.get("smtpPassword") or cfg.get("_smtpPassPlain") or "").strip()
 
     if not smtp_host or not smtp_pass:
-        return False, "SMTP host və ya şifrə konfiqurasiya olunmayıb (Ayarlar bölməsindən daxil edin)"
+        return False, "SMTP host və ya şifrə konfiqurasiya olunmayıb (əvvəlcə şifrəni yazıb yadda saxlayın)"
+
+    connect_host = _resolve_ipv4_first(smtp_host, smtp_port)
 
     try:
         msg = EmailMessage()
@@ -391,25 +416,40 @@ def _send_alert_email_sync(subject: str, body: str, override_recipients: Optiona
         msg["Subject"] = subject
         msg.set_content(body)
 
+        tls_ctx = ssl.create_default_context()
         if smtp_port == 465:
-            ctx = ssl.create_default_context()
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=12, context=ctx) as server:
-                server.login(smtp_user, smtp_pass)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as server:
+            server = smtplib.SMTP_SSL(timeout=25, context=tls_ctx)
+            server._host = smtp_host  # preserve SNI hostname when connecting via IPv4 IP
+            server.connect(connect_host, smtp_port)
+            try:
                 server.ehlo()
-                try:
-                    server.starttls()
-                    server.ehlo()
-                except smtplib.SMTPException:
-                    pass
                 server.login(smtp_user, smtp_pass)
                 server.send_message(msg)
+            finally:
+                try:
+                    server.quit()
+                except Exception:
+                    server.close()
+        else:
+            server = smtplib.SMTP(timeout=25)
+            server.connect(connect_host, smtp_port)
+            try:
+                server.ehlo()
+                if server.has_extn("starttls"):
+                    server._host = smtp_host
+                    server.starttls(context=tls_ctx)
+                    server.ehlo()
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+            finally:
+                try:
+                    server.quit()
+                except Exception:
+                    server.close()
         return True, f"Göndərildi → {', '.join(raw_recipients)}"
     except Exception as exc:
-        logger.warning("Monitor alert email failed: %s", exc)
-        return False, str(exc)[:200]
+        logger.warning("Monitor alert email failed (%s:%s): %s", smtp_host, smtp_port, exc)
+        return False, str(exc)[:220]
 
 
 # ---------------------------------------------------------------------------
@@ -1103,6 +1143,10 @@ class MonitorSettingsUpdate(BaseModel):
 
 class TestAlertEmailInput(BaseModel):
     toEmail: Optional[str] = None
+    smtpHost: Optional[str] = None
+    smtpPort: Optional[int] = None
+    smtpUser: Optional[str] = None
+    smtpPassword: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -1470,6 +1514,16 @@ def create_monitoring_router(
         _admin=Depends(_require_super_admin),
     ):
         recipients = [body.toEmail.strip()] if (body.toEmail and "@" in body.toEmail) else None
+        overrides = {
+            k: v
+            for k, v in {
+                "smtpHost": body.smtpHost,
+                "smtpPort": body.smtpPort,
+                "smtpUser": body.smtpUser,
+                "smtpPassword": body.smtpPassword,
+            }.items()
+            if v is not None and str(v).strip() != ""
+        }
         ok, detail = await asyncio.to_thread(
             _send_alert_email_sync,
             "[TEST] UYOL Real-Time Server Monitorinq E-poçt Bildirişi",
@@ -1477,6 +1531,7 @@ def create_monitoring_router(
             f"Vaxt (Bakı): {_format_baku(datetime.now(timezone.utc))}\n"
             f"Panel: {PUBLIC_ADMIN_BASE}/admin/servers",
             recipients,
+            overrides or None,
         )
         if not ok:
             raise HTTPException(status_code=400, detail=detail)
