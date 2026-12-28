@@ -719,54 +719,71 @@ fi
 echo "==> Seçilmiş işləmə rejimi: $RESOLVED_MODE"
 
 if [ "$RESOLVED_MODE" = "docker" ]; then
-  # Stop systemd service if previously installed
-  if systemctl is-active --quiet uyol-monitor-agent 2>/dev/null; then
-    systemctl stop uyol-monitor-agent || true
-    systemctl disable uyol-monitor-agent || true
-  fi
+  # Pick an already-cached local Python image first to avoid slow/blocked Docker Hub pulls
+  BASE_IMAGE="python:3.12-alpine"
+  for cand in python:3.12-alpine python:3.12-slim python:3.11-alpine python:3.11-slim python:3-alpine; do
+    if docker image inspect "$cand" >/dev/null 2>&1; then
+      BASE_IMAGE="$cand"
+      break
+    fi
+  done
 
-  cat > "$INSTALL_DIR/Dockerfile" << 'DOCKEREOF'
-FROM python:3.12-alpine
+  cat > "$INSTALL_DIR/Dockerfile" << DOCKEREOF
+FROM $BASE_IMAGE
 WORKDIR /app
 COPY agent.py /app/agent.py
 ENV PYTHONUNBUFFERED=1
 CMD ["python3", "/app/agent.py"]
 DOCKEREOF
 
-  echo "==> Docker image hazırlanır (uyol-monitor-agent:latest)..."
-  docker build -q -t uyol-monitor-agent:latest "$INSTALL_DIR"
+  echo "==> Docker image hazırlanır (uyol-monitor-agent:latest · base=$BASE_IMAGE)..."
+  if docker build -q -t uyol-monitor-agent:latest "$INSTALL_DIR"; then
+    # Stop systemd service if previously installed
+    if systemctl is-active --quiet uyol-monitor-agent 2>/dev/null; then
+      systemctl stop uyol-monitor-agent || true
+      systemctl disable uyol-monitor-agent || true
+    fi
 
-  docker stop uyol-monitor-agent >/dev/null 2>&1 || true
-  docker rm uyol-monitor-agent >/dev/null 2>&1 || true
+    docker stop uyol-monitor-agent >/dev/null 2>&1 || true
+    docker rm uyol-monitor-agent >/dev/null 2>&1 || true
 
-  DOCKER_SOCK_ARGS=""
-  if [ -S /var/run/docker.sock ]; then
-    DOCKER_SOCK_ARGS="-v /var/run/docker.sock:/var/run/docker.sock:ro"
+    DOCKER_SOCK_ARGS=""
+    if [ -S /var/run/docker.sock ]; then
+      DOCKER_SOCK_ARGS="-v /var/run/docker.sock:/var/run/docker.sock:ro"
+    fi
+
+    # All host mounts are strictly READ-ONLY (:ro)
+    docker run -d \\
+      --name uyol-monitor-agent \\
+      --restart unless-stopped \\
+      --pid=host \\
+      --net=host \\
+      --memory="128m" \\
+      -v /proc:/host/proc:ro \\
+      -v /sys:/host/sys:ro \\
+      -v /:/rootfs:ro \\
+      $DOCKER_SOCK_ARGS \\
+      -e SERVER_ID="$SERVER_ID" \\
+      -e SERVER_NAME="$SERVER_NAME" \\
+      -e INGEST_URL="$INGEST_URL" \\
+      -e MONITOR_TOKEN="$MONITOR_TOKEN" \\
+      -e INTERVAL_SECONDS="$INTERVAL_SECONDS" \\
+      -e AGENT_MODE="docker" \\
+      uyol-monitor-agent:latest
+
+    echo ""
+    echo "✓ UYOL Monitorinq Agenti (Docker Read-Only) uğurla işə salındı!"
+    docker ps --filter name=uyol-monitor-agent --format "table {{{{.Names}}}}\\t{{{{.Status}}}}"
+  elif [ "$MODE" = "auto" ] && command -v python3 >/dev/null 2>&1; then
+    echo "⚠ Docker Hub-dan image yüklənə bilmədi — avtomatik native systemd (Python 3) rejiminə keçilir..."
+    RESOLVED_MODE="systemd"
+  else
+    echo "XƏTA: Docker image qurula bilmədi. Alternativ olaraq &mode=systemd ilə quraşdıra bilərsiniz."
+    exit 1
   fi
+fi
 
-  # All host mounts are strictly READ-ONLY (:ro)
-  docker run -d \\
-    --name uyol-monitor-agent \\
-    --restart unless-stopped \\
-    --pid=host \\
-    --net=host \\
-    --memory="128m" \\
-    -v /proc:/host/proc:ro \\
-    -v /sys:/host/sys:ro \\
-    -v /:/rootfs:ro \\
-    $DOCKER_SOCK_ARGS \\
-    -e SERVER_ID="$SERVER_ID" \\
-    -e SERVER_NAME="$SERVER_NAME" \\
-    -e INGEST_URL="$INGEST_URL" \\
-    -e MONITOR_TOKEN="$MONITOR_TOKEN" \\
-    -e INTERVAL_SECONDS="$INTERVAL_SECONDS" \\
-    -e AGENT_MODE="docker" \\
-    uyol-monitor-agent:latest
-
-  echo ""
-  echo "✓ UYOL Monitorinq Agenti (Docker Read-Only) uğurla işə salındı!"
-  docker ps --filter name=uyol-monitor-agent --format "table {{{{.Names}}}}\\t{{{{.Status}}}}"
-else
+if [ "$RESOLVED_MODE" = "systemd" ]; then
   # Stop docker container if previously installed
   if command -v docker >/dev/null 2>&1; then
     docker stop uyol-monitor-agent >/dev/null 2>&1 || true
