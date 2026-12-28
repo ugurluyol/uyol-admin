@@ -112,6 +112,13 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
       tooltip: 'Təcili şirkət keçidi (Failover) — aktiv hüquqi şəxsi dəyişdirmə icazəsi',
     };
   }
+  if (k === 'admin.recycle_bin.purge') {
+    return {
+      level: 'critical_delete',
+      label: 'Kritik / Silmə',
+      tooltip: 'Səbətdəki məlumatı vaxtından əvvəl birdəfəlik silmə icazəsi (geri qaytarıla bilməz)',
+    };
+  }
   if (k.includes('roles.delete') || k.includes('users.delete')) {
     return {
       level: 'critical_delete',
@@ -128,6 +135,7 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
     k === 'studio.modules.permissions' ||
     k === 'admin.companies.manage' ||
     k === 'admin.companies.user_scope' ||
+    k === 'admin.recycle_bin.restore' ||
     k.includes('balance') ||
     k.includes('payroll.transfer') ||
     k.includes('payroll.approve') ||
@@ -146,7 +154,9 @@ export function getPermissionSensitivity(key: string): PermissionSensitivityInfo
             ? 'Hüquqi şəxs (MMC) yaratmaq və redaktə etmək icazəsi'
             : k === 'admin.companies.user_scope'
               ? 'İstifadəçilərin şirkət icazəsini (Scope) təyin etmək icazəsi'
-              : 'Həssas maliyyə, balans və ya inzibati icazə',
+              : k === 'admin.recycle_bin.restore'
+                ? 'Səbətdən silinmiş ERP məlumatlarını bərpa etmə icazəsi'
+                : 'Həssas maliyyə, balans və ya inzibati icazə',
     };
   }
 

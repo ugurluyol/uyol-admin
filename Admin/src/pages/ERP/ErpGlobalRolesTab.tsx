@@ -169,20 +169,38 @@ export const ErpGlobalRolesTab: React.FC<ErpGlobalRolesTabProps> = ({
         const nextRoles = rolesPayload.roles || [];
         setRoles(nextRoles);
 
+        // Dynamically merge categories & permissions from BOTH GET /api/v1/admin/global-roles
+        // and GET /api/v1/admin/global-roles/permissions-catalog so every new permission is always visible
+        const catMap = new Map<string, ErpPermissionCategory>();
+        const permMap = new Map<string, ErpAtomicPermission>();
+
+        const addCatalogChunk = (
+          cats?: ErpPermissionCategory[],
+          perms?: ErpAtomicPermission[],
+        ) => {
+          for (const c of cats || []) {
+            if (c?.id && !catMap.has(c.id)) catMap.set(c.id, c);
+          }
+          for (const p of perms || []) {
+            if (p?.key) permMap.set(p.key, p);
+          }
+        };
+
         if (catalogRes.status === 'fulfilled') {
-          setCategories(catalogRes.value.categories || []);
-          setPermissions(catalogRes.value.permissions || []);
-          setCatalogTotal(
-            catalogRes.value.total ?? catalogRes.value.permissions?.length ?? 0,
-          );
-        } else {
-          // Graceful fallback to catalog embedded in /global-roles response
-          const fallbackCats = rolesPayload.permission_categories || [];
-          const fallbackPerms = rolesPayload.permissions_catalog || [];
-          setCategories(fallbackCats);
-          setPermissions(fallbackPerms);
-          setCatalogTotal(fallbackPerms.length);
+          addCatalogChunk(catalogRes.value.categories, catalogRes.value.permissions);
         }
+        addCatalogChunk(rolesPayload.permission_categories, rolesPayload.permissions_catalog);
+
+        const mergedCats = Array.from(catMap.values());
+        const mergedPerms = Array.from(permMap.values());
+        setCategories(mergedCats);
+        setPermissions(mergedPerms);
+        setCatalogTotal(
+          Math.max(
+            mergedPerms.length,
+            catalogRes.status === 'fulfilled' ? Number(catalogRes.value.total || 0) : 0,
+          ),
+        );
 
         setSelectedRoleId((prev) => {
           if (preferRoleId && nextRoles.some((r) => r.id === preferRoleId)) {
